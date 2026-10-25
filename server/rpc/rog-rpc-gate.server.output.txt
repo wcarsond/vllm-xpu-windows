@@ -1,0 +1,7 @@
+﻿2026-10-25 15:10:42 server gate on 0.0.0.0:47000 -> upstream 127.0.0.1:50052
+2026-10-25 15:10:59 192.168.0.12:52263 authenticated, spliced to upstream
+2026-10-25 15:10:59 192.168.0.12:52263 closed after 0.0 s, 0.0 MB in, 0.0 MB out
+2026-10-25 15:10:59 192.168.0.12:52266 authenticated, spliced to upstream
+2026-10-25 15:10:59 192.168.0.12:52266 closed after 0.0 s, 0.0 MB in, 0.0 MB out
+2026-10-25 15:11:59 192.168.0.21:49900 authenticated, spliced to upstream
+2026-10-25 15:11:59 192.168.0.21:49900 closed after 0.0 s, 0.0 MB in, 0.0 MB out

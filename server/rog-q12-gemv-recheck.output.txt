@@ -1,0 +1,5 @@
+round 0: cuBLAS 0.382 ms  GEMV 0.250 ms  x1.53
+round 1: cuBLAS 0.397 ms  GEMV 0.244 ms  x1.62
+round 2: cuBLAS 0.350 ms  GEMV 0.263 ms  x1.33
+round 3: cuBLAS 0.341 ms  GEMV 0.245 ms  x1.39
+round 4: cuBLAS 0.339 ms  GEMV 0.188 ms  x1.80

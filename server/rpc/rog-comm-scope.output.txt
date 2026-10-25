@@ -1,0 +1,97 @@
+﻿== comm typedefs: 2145525a vs b11886 (empty = unchanged)
+== meta backend: changes in comm/allreduce use, 2145525a -> b11886
+== upstream commits touching meta since 2145525a
+30322097 2026-10-24 llama : deny -sm tensor for arches with moe amax rescaling (#31081)
+d454a204 2026-10-22 llama: create new fused op for QSA mask (#30640)
+8baabd53 2026-10-21 llama : scale moe down projection per expert token (#30861)
+ecdd29e8 2026-10-13 meta: recreate all subgraphs when the arena is reallocated (#30453)
+e60eff95 2026-10-09 meta : handle host views (#30217)
+a46709b6 2026-10-06 RPC: add `-sm tensor` (#26610)
+631109b3 2026-10-02 ggml : add `alloc_buffer_n` to buffer type interface (#23671)
+5503b04b 2026-10-01 meta: clear inactive AllReduce shards with FILL, not SCALE (#29793)
+== upstream commits touching ggml-vulkan.cpp since 2145525a (count)
+36
+== Carson's ggml_backend_vk_comm_init
+static void * ggml_backend_vk_comm_init(ggml_backend_t * backends, size_t n_backends) {
+    if (n_backends != 2 || getenv("GGML_VK_DISABLE_COMM") != nullptr) {
+        return nullptr;
+    }
+    bool can_async   = getenv("GGML_VK_COMM_SYNC") == nullptr;
+    const bool relay = getenv("GGML_VK_COMM_RELAY") != nullptr;
+    for (size_t j = 0; j < n_backends; j++) {
+        if (!ggml_backend_is_vk(backends[j])) {
+            return nullptr;
+        }
+        const ggml_backend_vk_context * ctx = (const ggml_backend_vk_context *) backends[j]->context;
+        if (!ctx->device->external_memory_host) {
+            return nullptr;
+        }
+        if (ctx->device->serialize_submissions) {
+            can_async = false;
+        }
+    }
+
+    ggml_vk_comm_context * cc = new ggml_vk_comm_context;
+    cc->backends[0] = backends[0];
+    cc->backends[1] = backends[1];
+
+    if (can_async && !relay) {
+        cc->async  = true;
+        cc->events = ggml_vk_comm_setup_events(cc);
+        if (!cc->events) {
+            GGML_LOG_WARN("%s: could not set up the counter page or the events; all-reduce will stop the CPU once per exchange\n", __func__);
+            ggml_vk_comm_destroy_events(cc);
+            cc->async = false;
+        }
+    } else if (can_async) {
+        cc->async = true;
+        for (int d = 0; d < 2 && cc->async; d++) {
+            VkDevice dev = static_cast<VkDevice>(((ggml_backend_vk_context *) backends[d]->context)->device->device);
+            cc->pfn_counter[d] = (PFN_vkGetSemaphoreCounterValue) vkGetDeviceProcAddr(dev, "vkGetSemaphoreCounterValue");
+            cc->pfn_signal[d]  = (PFN_vkSignalSemaphore)          vkGetDeviceProcAddr(dev, "vkSignalSemaphore");
+            if (cc->pfn_counter[d] == nullptr) {
+                cc->pfn_counter[d] = (PFN_vkGetSemaphoreCounterValue) vkGetDeviceProcAddr(dev, "vkGetSemaphoreCounterValueKHR");
+            }
+            if (cc->pfn_signal[d] == nullptr) {
+                cc->pfn_signal[d] = (PFN_vkSignalSemaphore) vkGetDeviceProcAddr(dev, "vkSignalSemaphoreKHR");
+== Carson's changes to meta (what his series touches there)
++#include <cstdlib>
++    // GGML_META_PROFILE=1: time the all-reduces between subgraphs. Each one is timed from a point where every backend
++    // has finished the preceding subgraph to the point where the all-reduce has completed on every backend. The extra
++    // synchronizations cost speed, so use this to attribute time, not to benchmark. Printed every 64 graphs.
++    // GGML_META_PROFILE=2: no added synchronization; time the CPU's own work in this call (recording and submitting)
++    // and the gap until the next call (the caller waiting for the backends, sampling). A gap near zero means the CPU
++    // is the bottleneck; a gap near the whole graph means the backends are.
++    static const int profile = getenv("GGML_META_PROFILE") != nullptr ? atoi(getenv("GGML_META_PROFILE")) : 0;
++    static int64_t prof_graphs = 0, prof_reduces = 0, prof_reduce_us = 0, prof_reduce_bytes = 0, prof_graph_us = 0;
++    static int64_t prof_submit_us = 0, prof_gap_us = 0, prof_t_prev_end = 0;
++    const int64_t prof_t_graph = profile ? ggml_time_us() : 0;
++    if (profile == 2 && prof_t_prev_end != 0) {
++        prof_gap_us += prof_t_graph - prof_t_prev_end;
++    }
++    auto sync_all = [&]() {
++        for (size_t j = 0; j < n_backends; j++) {
++            ggml_backend_synchronize(backend_ctx->backend_configs[j].backend);
++        }
++    };
++            int64_t prof_t_reduce = 0;
++            if (profile == 1) {
++                sync_all();
++                prof_t_reduce = ggml_time_us();
++            }
++            if (profile == 1) {
++                sync_all();
++                prof_reduce_us += ggml_time_us() - prof_t_reduce;
++                prof_reduces++;
++                const ggml_cgraph * cg = backend_ctx->backend_configs[0].cgraphs[i].cgraph_main;
++                prof_reduce_bytes += ggml_nbytes(cg->nodes[cg->n_nodes - 1]);
++            }
++        }
++    }
++    if (profile == 1) {
++        sync_all();
++        prof_graph_us += ggml_time_us() - prof_t_graph;
++        if (++prof_graphs % 64 == 0) {
++            // straight to stderr: llama-bench silences the ggml log unless -v
++            fprintf(stderr, "%s: last 64 graphs: %.1f all-reduces/graph, %.1f us each (%.1f KB), %.0f us/graph, all-reduce share %.0f%%\n",
++                __func__, prof_reduces / 64.0, prof_reduces ? (double) prof_reduce_us / prof_reduces : 0.0,

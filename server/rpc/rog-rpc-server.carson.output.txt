@@ -1,0 +1,26 @@
+﻿ggml-rpc-server.exe : ggml_cuda_init: found 1 CUDA devices (Total VRAM: 8191 MiB):
+At C:\Users\claude\scripts\llama-rpc\rpc-server.carson.input.ps1:10 char:1
++ & 'C:\Users\claude\llama.cpp-carson-rog\build-cuda\bin\Release\ggml-r ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ggml_cuda_init:...RAM: 8191 MiB)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  Device 0: NVIDIA GeForce RTX 3070, compute capability 8.6, VMM: yes, VRAM: 8191 MiB
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+WARNING: Host ('0.0.0.0') is != '127.0.0.1'
+         Never expose the RPC server to an open network!
+         This is an experimental feature and is not secure!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+Starting RPC server v7.0.0
+  endpoint       : 0.0.0.0:47000
+  local cache    : C:\Users\wcars\AppData\Local\llama.cpp\rpc\
+Devices:
+  CUDA0: NVIDIA GeForce RTX 3070 (8191 MiB, 7098 MiB free)
+  transport      : TCP
+  auth           : shared key (GGML_RPC_KEY_FILE)
+Accepted client connection
+Client connection closed
+Accepted client connection
+Client connection closed

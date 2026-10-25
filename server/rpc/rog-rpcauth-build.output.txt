@@ -1,0 +1,103 @@
+﻿patch: 486 lines -> rpcauth.patch
+-- Selecting Windows SDK version 10.0.19041.0 to target Windows 10.0.26200.
+-- The C compiler identification is MSVC 19.29.30146.0
+-- The CXX compiler identification is MSVC 19.29.30146.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files (x86)/Microsoft Visual Studio/2019/BuildTools/VC/Tools/MSVC/14.29.30133/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/2019/BuildTools/VC/Tools/MSVC/14.29.30133/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- llama.cpp version: 0.7.0-dev
+cmake : CMAKE_BUILD_TYPE=
+At C:\Users\claude\scripts\llama-rpc\rpcauth-build.input.ps1:15 char:1
++ cmake -S $src -B $build -G 'Visual Studio 16 2019' -A x64 `
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (CMAKE_BUILD_TYPE=:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+-- Found Git: C:/Program Files/Git/cmd/git.exe (found version "2.55.0.windows.3")
+-- The ASM compiler identification is MSVC
+CMake Warning (policy) at C:/Program Files/CMake/share/cmake-4.4/Modules/CMakeDetermineASMCompiler.cmake:237 
+(cmake_policy):
+  Policy CMP0194 is not set: MSVC is not an assembler for language ASM.  Run
+  "cmake --help-policy CMP0194" for policy details.  Use the cmake_policy
+  command to set the policy and suppress this warning.
+Call Stack (most recent call first):
+  ggml/CMakeLists.txt:3 (project)
+This warning is for project developers.  Use -Wno-author or -Wno-policy to
+suppress it.
+
+-- Found assembler: C:/Program Files (x86)/Microsoft Visual Studio/2019/BuildTools/VC/Tools/MSVC/14.29.30133/bin/Hostx64/x64/cl.exe
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Failed
+-- Looking for pthread_create in pthreads
+-- Looking for pthread_create in pthreads - not found
+-- Looking for pthread_create in pthread
+-- Looking for pthread_create in pthread - not found
+-- Found Threads: TRUE
+-- Warning: ccache not found - consider installing it for faster compilation or disable this warning with GGML_CCACHE=OFF
+-- CMAKE_SYSTEM_PROCESSOR: AMD64
+-- CMAKE_GENERATOR_PLATFORM: x64
+-- GGML_SYSTEM_ARCH: x86
+-- Found OpenMP_C: -openmp (found version "2.0")
+-- Found OpenMP_CXX: -openmp (found version "2.0")
+-- Found OpenMP: TRUE (found version "2.0")
+-- Including CPU backend
+-- x86 detected
+-- Adding CPU backend variant ggml-cpu: /arch:AVX2 GGML_AVX2;GGML_FMA;GGML_F16C;__BMI2__;GGML_BMI2
+-- Using RPC backend
+--   RDMA transport disabled
+-- Including RPC backend
+-- ggml version: 0.27.0
+-- ggml commit:  2280f0f-dirty
+-- Could NOT find OpenSSL, try to set the path to OpenSSL root folder in the system variable OPENSSL_ROOT_DIR (missing: OPENSSL_CRYPTO_LIBRARY OPENSSL_INCLUDE_DIR) 
+CMake Warning at vendor/cpp-httplib/CMakeLists.txt:154 (message):
+  OpenSSL not found, HTTPS support disabled
+
+
+CMake Warning at common/CMakeLists.txt:30 (message):
+  Git index not found in git repository.
+
+
+-- Generating embedded license file for target: llama-app
+-- Configuring done (9.7s)
+-- Generating done (0.3s)
+-- Build files have been written to: C:/Users/claude/llama.cpp-rpcauth/build-rpc
+Microsoft (R) Build Engine version 16.11.2+f32259642 for .NET Framework
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  1>Checking Build System
+  Building Custom Rule C:/Users/claude/llama.cpp-rpcauth/ggml/src/CMakeLists.txt
+  ggml-opt.cpp
+  ggml-threading.cpp
+  ggml-quants.c
+  gguf.cpp
+  ggml-backend-meta.cpp
+  ggml.cpp
+  ggml-backend.cpp
+  ggml-alloc.c
+  ggml.c
+C:\Program Files (x86)\Windows Kits\10\Include\10.0.19041.0\um\winbase.h(9531,5): warning C5105: macro expansion producing 'defined' has undefined behavior [C:\Users\claude\llama.cpp-rpcauth\build-rpc\ggml\src\ggml-base.vcxproj]
+     Creating library C:/Users/claude/llama.cpp-rpcauth/build-rpc/ggml/src/Release/ggml-base.lib and object C:/Users/claude/llama.cpp-rpcauth/build-rpc/ggml/src/Release/ggml-base.exp
+  ggml-base.vcxproj -> C:\Users\claude\llama.cpp-rpcauth\build-rpc\bin\Release\ggml-base.dll
+  Building Custom Rule C:/Users/claude/llama.cpp-rpcauth/ggml/src/ggml-rpc/CMakeLists.txt
+  log.cpp
+  transport.cpp
+  ggml-rpc.cpp
+  auth.cpp
+     Creating library C:/Users/claude/llama.cpp-rpcauth/build-rpc/ggml/src/ggml-rpc/Release/ggml-rpc.lib and object C:/Users/claude/llama.cpp-rpcauth/build-rpc/ggml/src/ggml-rpc/Release/ggml-rpc.exp
+  ggml-rpc.vcxproj -> C:\Users\claude\llama.cpp-rpcauth\build-rpc\bin\Release\ggml-rpc.dll
+
+
+FullName      : C:\Users\claude\llama.cpp-rpcauth\build-rpc\bin\Release\ggml-rpc.dll
+Length        : 204288
+LastWriteTime : 10/25/2026 3:17:51 PM
+
+
+
+

@@ -1,0 +1,311 @@
+﻿ggml-rpc-server.exe : ggml_cuda_init: found 1 CUDA devices (Total VRAM: 8191 MiB):
+At C:\Users\claude\scripts\llama-rpc\rpc-server.input.ps1:8 char:1
++ & "$PSScriptRoot\b11886\bin\ggml-rpc-server.exe" -H 0.0.0.0 -p 47000  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ggml_cuda_init:...RAM: 8191 MiB)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  Device 0: NVIDIA GeForce RTX 3070, compute capability 8.6, VMM: yes, VRAM: 8191 MiB
+load_backend: loaded CUDA backend from C:\Users\claude\scripts\llama-rpc\b11886\bin\ggml-cuda.dll
+load_backend: loaded RPC backend from C:\Users\claude\scripts\llama-rpc\b11886\bin\ggml-rpc.dll
+load_backend: loaded CPU backend from C:\Users\claude\scripts\llama-rpc\b11886\bin\ggml-cpu-icelake.dll
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+WARNING: Host ('0.0.0.0') is != '127.0.0.1'
+         Never expose the RPC server to an open network!
+         This is an experimental feature and is not secure!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+Starting RPC server v8.0.1
+  endpoint       : 0.0.0.0:47000
+  local cache    : C:\Users\wcars\AppData\Local\llama.cpp\rpc
+Devices:
+  CUDA0: NVIDIA GeForce RTX 3070 (8191 MiB, 7098 MiB free)
+  transport      : TCP
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\7665c4271fb5554e'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\a9d910d3fc63d6f1'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0b4a2d35e1f523b0'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9490073baacab457'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\e193b2c917d82261'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\314e33ac57c39370'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\28d9d88aa28f53d3'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\94cfea84a20de6ad'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\ae6a6dc85d7e723a'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\85ead64d78190bce'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\bd86dec8e9083ba4'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\ceffc8d88476f8ce'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b7e3047c47505394'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\1228dfaf6d6437f3'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\aae50a50e674442b'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\e2db3007ed36a4a9'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\8cd219a4d0624dec'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\07860f50d3704870'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0d98d4448bcd5ca8'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\38555119b51cf4d4'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9c4b985a0fc9c8bf'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\2a2137f267fb4fa5'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9b879c1db099fda9'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\e1b9236585880bec'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\8bbbe4b9077492e1'
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\79c5854a9419a64d'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\a61f4e436a5222b6'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\6d35d3a0b0b034b8'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\483fa5651679a520'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\256cf3e666db93f3'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b85e082c057c7333'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\2c959d3b37a7b5a7'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\d869552ce80a7856'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\e88e9a0233cb4226'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\4a2444bf7125a01e'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\ca93bb157d016475'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\5ffdb7986deed005'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\076a6fa0e23cd299'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\6a1d6c849f3f4638'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\47b6e2fdd5b522d7'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\cbd1c5e990c18d10'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0a4c5d564a61fe5d'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\4bfda8b717a94170'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\7ae51b195a3f63b2'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0b3dced469c0024a'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\611a7d1c65d267ef'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\8642ce78baa6f304'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\636dc29333c9b4eb'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\72540422e8ac8e75'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b5956308501fd37b'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9fdbbe54c72ed715'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\8687e724a1da9f0f'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\29c7999d6e2eacd3'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b26fb5135f09a8c1'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\854c21b036c3040f'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\004686855e800e30'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\d25a21cdbcc2e830'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\7e1b9ba9e9659944'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b60ca6e25fffa0ef'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b0d6706b142f2bd8'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\6f1ff29a868fe871'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\3d51cd56ed46ba9e'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\5e5f9cef2561e873'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\1e35979f086fd549'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b11cef6072f3937f'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b563b0dd5b149f78'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\e14e07c8d30ecc07'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\25694244de8afc2c'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\3ec18452993ca1b5'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\1592c3662d4b03b8'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\824f33a6411ea1fe'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\2ef4e77ddcb428d5'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\20c18e12e3d271ea'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9d94ed3c26e98e10'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\a1d5cd9c7b1b2201'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\eb23e472ffac81cf'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9a07394fd1cdbc9f'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\806a446b90790e92'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\beab198d87fa9908'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0c815f2fb0dcc7d7'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\8aa0874d20626071'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\8329be592f805df1'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\1034b4887f8ac874'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\ac922398c8e84836'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\369037702d69a474'
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\10850f99ac1be042'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\bd479d7a5f76898a'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\2d94a9329b02f2f2'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\15fe123c03f95954'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\d3f7f17be8445465'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\1e3da67cf3797023'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\b33d017e3ce3813c'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\083c09e23e4dd8ab'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\66e2116a7358d643'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\f8d9945bca0fb233'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\d6f6d98d73fd4dbf'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\487b2516f1228109'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\6d3e6268158b2b60'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0acc5cd2615ba7de'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9ccadffcfe893f7f'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\c593b305dcee1b8b'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\bde1922551b5a895'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\a8b574942b90acc9'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\13984478a537b7e7'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\9d37c703ac3312dd'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\0860a474adcd1398'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\c13d8e2f3eea95cd'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\d139ea64e362a7b6'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\95527e8fe0427a71'
+[set_tensor] saved to 'C:\Users\wcars\AppData\Local\llama.cpp\rpc\894f932c6ec573a2'
+recv returned 0 (peer closed?)
+Client connection closed

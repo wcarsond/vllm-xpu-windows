@@ -1,0 +1,23 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+gpu state at start (temp, sm clock, power): 42, 210 MHz, 15.35 W
+full q12: 37171 exceptions, 102.1 MB (bf16 would be 135.8 MB)
+  T=2:  4288 hot rows (22.6%), cold exceptions   5076 (13.7% of before), 109.6 MB (+7.3%)
+  T=4:  3840 hot rows (20.3%), cold exceptions   6627 (17.8% of before), 108.8 MB (+6.5%)
+  T=8:  1152 hot rows ( 6.1%), cold exceptions  24221 (65.2% of before), 104.1 MB (+1.9%)
+
+medians of 9 interleaved CUDA-event rounds; x = cuBLAS / kernel; err = max rel err vs fp32 on the real weights (output in original row order)
+  1 | cuBLAS 0.340 | floor (no exc) 0.276 x1.23 | v4 full 0.304 x1.12 err 2.2e-03 | hot T=2 0.296 x1.15 err 2.2e-03 | hot T=4 0.292 x1.16 err 2.2e-03 | hot T=8 0.287 x1.18 err 2.2e-03
+      cfg: floor (no exc) (16, 128, 16, 2, 2)  v4 full (16, 128, 16, 2, 2)  hot T=2 (16, 128, 16, 2, 2)  hot T=4 (16, 128, 16, 2, 2)  hot T=8 (16, 128, 16, 2, 3)
+  2 | cuBLAS 0.363 | floor (no exc) 0.286 x1.27 | v4 full 0.319 x1.14 err 2.2e-03 | hot T=2 0.296 x1.22 err 2.2e-03 | hot T=4 0.301 x1.21 err 2.2e-03 | hot T=8 0.299 x1.22 err 2.2e-03
+      cfg: floor (no exc) (16, 128, 16, 2, 2)  v4 full (16, 128, 16, 2, 3)  hot T=2 (32, 128, 16, 2, 2)  hot T=4 (32, 128, 16, 4, 3)  hot T=8 (16, 128, 16, 2, 3)
+  4 | cuBLAS 0.364 | floor (no exc) 0.287 x1.27 | v4 full 0.322 x1.13 err 2.1e-03 | hot T=2 0.298 x1.22 err 2.1e-03 | hot T=4 0.293 x1.24 err 2.1e-03 | hot T=8 0.303 x1.20 err 2.1e-03
+      cfg: floor (no exc) (16, 128, 16, 2, 2)  v4 full (16, 128, 16, 2, 2)  hot T=2 (32, 128, 16, 2, 2)  hot T=4 (16, 128, 16, 2, 2)  hot T=8 (16, 128, 16, 2, 2)
+  8 | cuBLAS 0.367 | floor (no exc) 0.306 x1.20 | v4 full 0.319 x1.15 err 2.0e-03 | hot T=2 0.301 x1.22 err 2.0e-03 | hot T=4 0.305 x1.21 err 2.0e-03 | hot T=8 0.306 x1.20 err 2.0e-03
+      cfg: floor (no exc) (32, 128, 16, 2, 2)  v4 full (16, 128, 16, 2, 2)  hot T=2 (32, 128, 16, 2, 2)  hot T=4 (32, 128, 16, 4, 3)  hot T=8 (16, 128, 16, 2, 2)
+ 16 | cuBLAS 0.374 | floor (no exc) 0.282 x1.32 | v4 full 0.330 x1.13 err 3.2e-03 | hot T=2 0.363 x1.03 err 3.2e-03 | hot T=4 0.307 x1.22 err 3.2e-03 | hot T=8 0.298 x1.26 err 3.2e-03
+      cfg: floor (no exc) (16, 128, 16, 2, 2)  v4 full (16, 128, 16, 2, 3)  hot T=2 (32, 64, 16, 4, 2)  hot T=4 (32, 128, 16, 4, 3)  hot T=8 (16, 128, 16, 2, 3)
+ 32 | cuBLAS 0.352 | floor (no exc) 0.343 x1.03 | v4 full 0.401 x0.88 err 2.1e-03 | hot T=2 0.383 x0.92 err 2.1e-03 | hot T=4 0.420 x0.84 err 2.1e-03 | hot T=8 0.402 x0.87 err 2.1e-03
+      cfg: floor (no exc) (32, 128, 32, 4, 2)  v4 full (32, 128, 32, 4, 2)  hot T=2 (16, 64, 32, 2, 3)  hot T=4 (16, 64, 32, 4, 3)  hot T=8 (16, 128, 32, 2, 2)
+
+gpu state at end (temp, sm clock, power): 56, 1740 MHz, 216.21 W
+HOT DONE

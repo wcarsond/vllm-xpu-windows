@@ -1,0 +1,45 @@
+﻿== 2026-10-25T15:18:20 rpcauth test, patched dll 204288 bytes
+-- worker WITH key
+PASS  patched client, same key                         got in: True  (0.4 s)    RPC0: 127.0.0.1:47960 (8191 MiB, 7098 MiB free)
+PASS  patched client, no key                           got in: False (2.3 s)  
+PASS  patched client, different key                    got in: False (1.8 s)  C:\Users\claude\llama.cpp-rpcauth\ggml\src\ggml-rpc\ggml-rpc.cpp:655: RPC authentication failed for 127.0.0.1:47960 (GGML_RPC_KEY_FILE must name the same key on both ends) | 0.00.106.942 E RPC auth: server failed to prove the key
+PASS  official b11886 client (no patch)                got in: False (2.7 s)  
+PASS  patched client, same key (again)                 got in: True  (0.3 s)    RPC0: 127.0.0.1:47960 (8191 MiB, 7098 MiB free)
+   worker log:
+     load_backend: loaded CUDA backend from C:\Users\claude\scripts\llama-rpc\b11886-auth\bin\ggml-cuda.dll
+     load_backend: loaded RPC backend from C:\Users\claude\scripts\llama-rpc\b11886-auth\bin\ggml-rpc.dll
+     load_backend: loaded CPU backend from C:\Users\claude\scripts\llama-rpc\b11886-auth\bin\ggml-cpu-icelake.dll
+       auth           : shared key (GGML_RPC_KEY_FILE)
+     Accepted client connection
+     recv returned 0 (peer closed?)
+     Client connection closed
+     Accepted client connection
+     recv returned 0 (peer closed?)
+     Client connection closed
+     Accepted client connection
+     Client failed authentication, closing
+     Client connection closed
+     Accepted client connection
+     recv failed (bytes_recv=0, size_to_recv=32)
+     Client failed authentication, closing
+     Client connection closed
+     Accepted client connection
+     Client failed authentication, closing
+     Client connection closed
+     Accepted client connection
+     recv returned 0 (peer closed?)
+     Client connection closed
+     Accepted client connection
+     recv returned 0 (peer closed?)
+     Client connection closed
+-- worker WITHOUT key
+PASS  patched client, with key                         got in: False (2.3 s)  0.00.095.871 C:\Users\claude\llama.cpp-rpcauth\ggml\src\ggml-rpc\ggml-rpc.cpp:655: RPC authentication failed for 127.0.0.1:47960 (GGML_RPC_KEY_FILE must name the same key on both ends) | 0.00.095.876 E RPC auth: server did not answer the challenge (is it running with GGML_RPC_KEY_FILE?)
+PASS  patched client, no key (old way)                 got in: True  (0.3 s)    RPC0: 127.0.0.1:47960 (8191 MiB, 7098 MiB free)
+-- worker with a BROKEN key file
+PASS  worker refuses to start: exited = True
+     load_backend: loaded CUDA backend from C:\Users\claude\scripts\llama-rpc\b11886-auth\bin\ggml-cuda.dll
+     load_backend: loaded RPC backend from C:\Users\claude\scripts\llama-rpc\b11886-auth\bin\ggml-rpc.dll
+     load_backend: loaded CPU backend from C:\Users\claude\scripts\llama-rpc\b11886-auth\bin\ggml-cpu-icelake.dll
+     RPC auth: C:\Users\wcars\AppData\Local\Temp\rpcauth-test-keys\broken.key must hold 64 hex characters
+     GGML_RPC_KEY_FILE is set but unusable, refusing to start
+RPCAUTH TEST DONE

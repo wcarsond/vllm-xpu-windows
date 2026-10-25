@@ -1,0 +1,10 @@
+﻿release b11886  commit 2280f0fd163b03d4331d49e08460f66502e35854  published 2026-10-25T18:16:53Z
+llama-b11886-bin-win-cuda-12.4-x64.zip  266 MB in 6 s  sha256 ok
+cudart-llama-bin-win-cuda-12.4-x64.zip  373 MB in 7 s  sha256 ok
+unzipped to C:\Users\claude\scripts\llama-rpc\b11886\bin
+  rpc-server.exe     MISSING
+  llama-server.exe   C:\Users\claude\scripts\llama-rpc\b11886\bin\llama-server.exe
+  llama-cli.exe      C:\Users\claude\scripts\llama-rpc\b11886\bin\llama-cli.exe
+  ggml-cuda.dll      C:\Users\claude\scripts\llama-rpc\b11886\bin\ggml-cuda.dll
+  cudart64_12.dll    C:\Users\claude\scripts\llama-rpc\b11886\bin\cudart64_12.dll
+  cublas64_12.dll    C:\Users\claude\scripts\llama-rpc\b11886\bin\cublas64_12.dll

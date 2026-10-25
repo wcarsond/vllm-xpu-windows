@@ -1,0 +1,42 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+gpu state at start (temp, sm clock, power): 42, 210 MHz, 16.41 W
+dw -> hi+mid+lo bf16 split: 0 of 37171 leave a residual (max 0.0e+00)
+  BM=16: exceptions per tile mean 31.4 max 178; per-row-walk slots/real 7.1x
+  BM=32: exceptions per tile mean 62.8 max 234; per-row-walk slots/real 8.7x
+  BM=64: exceptions per tile mean 125.6 max 290; per-row-walk slots/real 10.4x
+  rows with >8 exceptions: 1103, >32: 15
+
+medians of 9 interleaved CUDA-event rounds; x = cuBLAS / kernel; err = max rel err vs fp32 on the real weights; cfg = BM,BK,BN,w,s
+  1 | cuBLAS 0.343 err 2.9e-03 | none 0.277 x1.24 | per-row 0.422 x0.81 err 2.2e-03 | flat-fma 0.337 x1.02 err 2.2e-03 | flat-dot 0.342 x1.00 err 2.2e-03
+      cfg: none (16, 128, 16, 2, 2)  per-row (16, 64, 16, 2, 3)  flat-fma (32, 128, 16, 2, 2)  flat-dot (16, 128, 16, 4, 3)  | spread: cublas 1% none 9% per-row 1% flat-fma 7% flat-dot 5%
+      flat-fma vs flat-dot outputs differ in 0 of 18944 values
+  2 | cuBLAS 0.362 err 3.2e-03 | none 0.289 x1.25 | per-row 0.323 x1.12 err 2.2e-03 | flat-fma 0.443 x0.82 err 2.2e-03 | flat-dot 0.308 x1.17 err 2.2e-03
+      cfg: none (16, 128, 16, 2, 2)  per-row (16, 128, 16, 2, 2)  flat-fma (32, 64, 16, 4, 2)  flat-dot (16, 128, 16, 2, 2)  | spread: cublas 50% none 9% per-row 4% flat-fma 3% flat-dot 9%
+      flat-fma vs flat-dot outputs differ in 0 of 37888 values
+  4 | cuBLAS 0.364 err 3.2e-03 | none 0.291 x1.25 | per-row 0.326 x1.12 err 2.1e-03 | flat-fma 0.325 x1.12 err 2.1e-03 | flat-dot 0.322 x1.13 err 2.1e-03
+      cfg: none (16, 128, 16, 2, 2)  per-row (16, 128, 16, 2, 2)  flat-fma (16, 128, 16, 2, 2)  flat-dot (16, 128, 16, 2, 2)  | spread: cublas 5% none 6% per-row 5% flat-fma 4% flat-dot 6%
+      flat-fma vs flat-dot outputs differ in 2 of 75776 values
+  8 | cuBLAS 0.371 err 3.2e-03 | none 0.292 x1.27 | per-row 0.331 x1.12 err 2.0e-03 | flat-fma 0.328 x1.13 err 2.0e-03 | flat-dot 0.322 x1.15 err 2.0e-03
+      cfg: none (16, 128, 16, 2, 2)  per-row (16, 128, 16, 2, 2)  flat-fma (16, 128, 16, 2, 2)  flat-dot (16, 128, 16, 2, 2)  | spread: cublas 3% none 3% per-row 3% flat-fma 4% flat-dot 5%
+      flat-fma vs flat-dot outputs differ in 1 of 151552 values
+ 12 | cuBLAS 0.371 err 2.8e-03 | none 0.294 x1.26 | per-row 0.330 x1.12 err 1.6e-03 | flat-fma 0.330 x1.13 err 1.6e-03 | flat-dot 0.328 x1.13 err 1.6e-03
+      cfg: none (16, 128, 16, 2, 2)  per-row (16, 128, 16, 2, 2)  flat-fma (16, 128, 16, 2, 2)  flat-dot (16, 128, 16, 2, 2)  | spread: cublas 2% none 5% per-row 3% flat-fma 2% flat-dot 3%
+      flat-fma vs flat-dot outputs differ in 1 of 227328 values
+ 16 | cuBLAS 0.372 err 3.5e-03 | none 0.299 x1.25 | per-row 0.391 x0.95 err 3.2e-03 | flat-fma 0.381 x0.98 err 3.2e-03 | flat-dot 0.358 x1.04 err 3.2e-03
+      cfg: none (32, 128, 16, 4, 3)  per-row (16, 128, 16, 4, 3)  flat-fma (32, 128, 16, 4, 3)  flat-dot (32, 128, 16, 2, 3)  | spread: cublas 1% none 11% per-row 4% flat-fma 4% flat-dot 3%
+      flat-fma vs flat-dot outputs differ in 6 of 303104 values
+ 24 | cuBLAS 0.347 err 2.6e-03 | none 0.331 x1.05 | per-row 0.396 x0.88 err 2.6e-03 | flat-fma 0.382 x0.91 err 2.6e-03 | flat-dot 0.377 x0.92 err 2.6e-03
+      cfg: none (16, 128, 32, 2, 2)  per-row (16, 128, 32, 2, 2)  flat-fma (16, 128, 32, 2, 2)  flat-dot (16, 128, 32, 2, 2)  | spread: cublas 39% none 57% per-row 51% flat-fma 16% flat-dot 4%
+      flat-fma vs flat-dot outputs differ in 5 of 454656 values
+ 32 | cuBLAS 0.356 err 2.1e-03 | none 0.359 x0.99 | per-row 0.420 x0.85 err 2.1e-03 | flat-fma 0.409 x0.87 err 2.1e-03 | flat-dot 0.395 x0.90 err 2.1e-03
+      cfg: none (16, 128, 32, 4, 2)  per-row (16, 128, 32, 2, 2)  flat-fma (16, 128, 32, 2, 2)  flat-dot (16, 128, 32, 2, 2)  | spread: cublas 14% none 8% per-row 3% flat-fma 3% flat-dot 3%
+      flat-fma vs flat-dot outputs differ in 4 of 606208 values
+ 48 | cuBLAS 0.350 err 2.4e-03 | none 0.437 x0.80 | per-row 0.540 x0.65 err 2.4e-03 | flat-fma 0.525 x0.67 err 2.4e-03 | flat-dot 0.521 x0.67 err 2.4e-03
+      cfg: none (16, 128, 64, 4, 2)  per-row (16, 128, 64, 2, 2)  flat-fma (16, 128, 64, 2, 2)  flat-dot (32, 128, 64, 2, 2)  | spread: cublas 112% none 105% per-row 3% flat-fma 3% flat-dot 3%
+      flat-fma vs flat-dot outputs differ in 11 of 909312 values
+ 64 | cuBLAS 0.358 err 3.0e-03 | none 0.403 x0.89 | per-row 0.567 x0.63 err 3.0e-03 | flat-fma 0.532 x0.67 err 3.0e-03 | flat-dot 0.511 x0.70 err 3.0e-03
+      cfg: none (32, 64, 64, 4, 3)  per-row (32, 64, 64, 4, 3)  flat-fma (32, 128, 64, 4, 2)  flat-dot (32, 64, 64, 4, 2)  | spread: cublas 4% none 2% per-row 3% flat-fma 1% flat-dot 2%
+      flat-fma vs flat-dot outputs differ in 8 of 1212416 values
+
+gpu state at end (temp, sm clock, power): 65, 1725 MHz, 219.02 W
+DOT4 DONE

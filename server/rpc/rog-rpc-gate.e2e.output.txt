@@ -1,0 +1,15 @@
+﻿== 2026-10-25T15:10:58 listening sockets
+
+LocalAddress LocalPort OwningProcess
+------------ --------- -------------
+127.0.0.1        50052         22404
+0.0.0.0          47000         17452
+
+
+
+== devices through the gate
+Available devices:
+  CUDA0: NVIDIA GeForce RTX 3070 (8191 MiB, 7098 MiB free)
+  RPC0: 127.0.0.1:47950 (8191 MiB, 7098 MiB free)
+== bare worker port on the LAN address (expect closed)
+False

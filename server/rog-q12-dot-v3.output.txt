@@ -1,0 +1,30 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+gpu state at start (temp, sm clock, power): 42, 210 MHz, 15.42 W
+real tensor (18944, 3584), 37171 exceptions; per row: mean 1.96, max 154, rows with none 10259
+exceptions where main + dw != true weight in fp32: 1606 of 37171 (max |diff| 9.313e-10)
+
+medians of 9 interleaved CUDA-event rounds; x = cuBLAS / kernel; err = max rel err vs fp32 on the real weights
+  B | cuBLAS ms err    | anchor       ms     x   err    | dot3 main ms  x   | dot3 lossless ms  x    err    GB/s | BM  BK BN w s
+  1 |  0.340 2.9e-03 | gemv   0.251 x1.36 2.2e-03 |  0.283 x1.20 |  0.320 x1.06 2.2e-03  318 | 16 128 16 2 2
+      round spread (max-min)/median: cublas 632%  anchor 0%  main 5%  full 2%
+  2 |  0.365 3.2e-03 | sb4    0.277 x1.32 2.2e-03 |  0.330 x1.11 |  0.361 x1.01 2.2e-03  282 | 32 128 16 4 3
+      round spread (max-min)/median: cublas 281%  anchor 11%  main 3%  full 7%
+  4 |  0.364 3.2e-03 | sb4    0.278 x1.31 2.1e-03 |  0.321 x1.14 |  0.331 x1.10 2.1e-03  308 | 16 128 16 2 2
+      round spread (max-min)/median: cublas 2%  anchor 7%  main 14%  full 6%
+  8 |  0.367 3.2e-03 | sb8    0.426 x0.86 2.0e-03 |  0.320 x1.15 |  0.328 x1.12 2.0e-03  310 | 16 128 16 2 2
+      round spread (max-min)/median: cublas 3%  anchor 3%  main 5%  full 3%
+ 12 |  0.371 2.8e-03 | sb8    0.868 x0.43 1.6e-03 |  0.313 x1.19 |  0.330 x1.13 1.6e-03  309 | 16 128 16 2 2
+      round spread (max-min)/median: cublas 3%  anchor 2%  main 4%  full 5%
+ 16 |  0.377 3.5e-03 | sb8    0.884 x0.43 3.2e-03 |  0.359 x1.05 |  0.393 x0.96 3.2e-03  259 | 16 128 16 4 3
+      round spread (max-min)/median: cublas 260%  anchor 3%  main 14%  full 4%
+ 24 |  0.345 2.6e-03 | sb8    1.331 x0.26 2.6e-03 |  0.349 x0.99 |  0.388 x0.89 2.6e-03  263 | 16 128 32 2 2
+      round spread (max-min)/median: cublas 223%  anchor 2%  main 11%  full 6%
+ 32 |  0.355 2.1e-03 | sb8    1.773 x0.20 2.1e-03 |  0.376 x0.94 |  0.417 x0.85 2.1e-03  244 | 16 128 32 2 2
+      round spread (max-min)/median: cublas 353%  anchor 2%  main 12%  full 3%
+ 48 |  0.360 2.4e-03 | sb8    2.682 x0.13 2.4e-03 |  0.466 x0.77 |  0.520 x0.69 2.4e-03  196 | 16 128 64 2 2
+      round spread (max-min)/median: cublas 3%  anchor 2%  main 11%  full 3%
+ 64 |  0.354 3.0e-03 | sb8    3.589 x0.10 3.0e-03 |  0.423 x0.84 |  0.559 x0.63 3.0e-03  182 | 32  64 64 4 3
+      round spread (max-min)/median: cublas 4%  anchor 2%  main 11%  full 2%
+
+gpu state at end (temp, sm clock, power): 58, 1665 MHz, 218.71 W
+DOT3 DONE

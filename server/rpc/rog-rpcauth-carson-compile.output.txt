@@ -1,0 +1,13 @@
+auth.cpp
+C:\Users\claude\llama.cpp-rpcauth\ggml\src\ggml-impl.h(774): warning C4267: 'argument': conversion from 'size_t' to 'int', possible loss of data
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\auth.cpp(198): warning C4996: 'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details.
+transport.cpp
+C:\Users\claude\llama.cpp-rpcauth\ggml\src\ggml-impl.h(774): warning C4267: 'argument': conversion from 'size_t' to 'int', possible loss of data
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\transport.cpp(45): warning C4996: 'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details.
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\transport.cpp(494): warning C4267: 'argument': conversion from 'size_t' to 'int', possible loss of data
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\transport.cpp(518): warning C4267: 'argument': conversion from 'size_t' to 'int', possible loss of data
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\transport.cpp(678): warning C4996: 'inet_addr': Use inet_pton() or InetPton() instead or define _WINSOCK_DEPRECATED_NO_WARNINGS to disable deprecated API warnings
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\transport.cpp(684): warning C4996: 'inet_addr': Use inet_pton() or InetPton() instead or define _WINSOCK_DEPRECATED_NO_WARNINGS to disable deprecated API warnings
+C:\Users\claude\scripts\llama-rpc\carson-tree-rpcauth\ggml\src\ggml-rpc\transport.cpp(708): warning C4996: 'gethostbyname': Use getaddrinfo() or GetAddrInfoW() instead or define _WINSOCK_DEPRECATED_NO_WARNINGS to disable deprecated API warnings
+Generating Code...
+exit 0 

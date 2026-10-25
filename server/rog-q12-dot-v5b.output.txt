@@ -1,0 +1,8 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+v5b vs v5 at CAP=13 (no tail): 0 outputs differ
+
+BM=16 BK=128 BN=16; best of w(2,4) x s(2,3); medians of 9 interleaved rounds
+  4 | cuBLAS 0.364 | v4 flat-dot 0.303 x1.20 | v5 cap1 0.334 x1.09 | v5b cap1 0.322 x1.13 | v5b cap2 0.325 x1.12
+  8 | cuBLAS 0.366 | v4 flat-dot 0.300 x1.22 | v5 cap1 0.340 x1.08 | v5b cap1 0.325 x1.13 | v5b cap2 0.328 x1.12
+ 16 | cuBLAS 0.376 | v4 flat-dot 0.305 x1.23 | v5 cap1 0.341 x1.10 | v5b cap1 0.330 x1.14 | v5b cap2 0.338 x1.11
+DOT5B DONE

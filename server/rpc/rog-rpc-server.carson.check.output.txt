@@ -1,0 +1,11 @@
+﻿== 2026-10-25T16:28:41 worker banner
+== his-tree client WITH key (expect RPC0)
+
+  RPC0: 127.0.0.1:47962 (8191 MiB, 7098 MiB free)
+== his-tree client WITHOUT key (expect no RPC0)
+0.00.022.876 C:\Users\claude\llama.cpp-carson-rog\ggml\src\ggml-rpc\ggml-rpc.cpp:355: Remote RPC server crashed or 
+returned malformed response
+== b11886 (proto 8) client WITH key (expect a version refusal)
+0.00.095.627 E RPC server version mismatch: 7.0.0
+
+

@@ -1,0 +1,47 @@
+﻿2026-10-25 15:09:45 wrote new key to C:\Users\wcars\AppData\Local\Temp\rpc-gate-test-73iwifjt\good.key
+2026-10-25 15:09:45 wrote new key to C:\Users\wcars\AppData\Local\Temp\rpc-gate-test-73iwifjt\bad.key
+2026-10-25 15:09:45 server gate on 127.0.0.1:47901 -> upstream 127.0.0.1:47900
+2026-10-25 15:09:45 client gate on 127.0.0.1:47902 -> remote gate 127.0.0.1:47901
+2026-10-25 15:09:45 client gate on 127.0.0.1:47903 -> remote gate 127.0.0.1:47901
+
+== checks
+2026-10-25 15:09:45 local 55573 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:45 127.0.0.1:55574 authenticated, spliced to upstream
+right key echoes:                    PASS
+2026-10-25 15:09:45 127.0.0.1:55574 closed after 0.0 s, 0.0 MB in, 0.0 MB out
+2026-10-25 15:09:45 local 55573 closed after 0.0 s, 0.0 MB out, 0.0 MB back
+2026-10-25 15:09:45 127.0.0.1:55577 REJECTED
+2026-10-25 15:09:45 local 55576 -> 127.0.0.1:47901 FAILED: peer closed during handshake
+wrong key gets nothing back:         PASS
+wrong key never reaches upstream:    PASS
+2026-10-25 15:09:45 127.0.0.1:55578 REJECTED
+garbage to server gate is dropped:   PASS
+upstream connections opened: 1 (expect 1)
+
+== cost (loopback; best of 3)
+2026-10-25 15:09:46 local 55582 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:46 127.0.0.1:55583 authenticated, spliced to upstream
+2026-10-25 15:09:47 local 55582 closed after 1.2 s, 0.1 MB out, 0.1 MB back2026-10-25 15:09:47 127.0.0.1:55583 closed after 1.2 s, 0.1 MB in, 0.1 MB out
+
+2026-10-25 15:09:47 local 55585 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:47 127.0.0.1:55586 authenticated, spliced to upstream
+2026-10-25 15:09:48 127.0.0.1:55586 closed after 1.2 s, 0.1 MB in, 0.1 MB out2026-10-25 15:09:48 local 55585 closed after 1.2 s, 0.1 MB out, 0.1 MB back
+
+2026-10-25 15:09:48 local 55588 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:48 127.0.0.1:55589 authenticated, spliced to upstream
+64-byte round trip: direct 72 us, through both gates 558 us (+486 us per round trip)
+2026-10-25 15:09:50 127.0.0.1:55589 closed after 1.1 s, 0.1 MB in, 0.1 MB out2026-10-25 15:09:50 local 55588 closed after 1.1 s, 0.1 MB out, 0.1 MB back
+
+2026-10-25 15:09:51 local 55594 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:51 127.0.0.1:55595 authenticated, spliced to upstream
+2026-10-25 15:09:52 127.0.0.1:55595 closed after 0.9 s, 268.4 MB in, 268.4 MB out2026-10-25 15:09:52 local 55594 closed after 0.9 s, 268.4 MB out, 268.4 MB back
+
+2026-10-25 15:09:52 local 55597 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:52 127.0.0.1:55598 authenticated, spliced to upstream
+2026-10-25 15:09:53 127.0.0.1:55598 closed after 0.7 s, 268.4 MB in, 268.4 MB out2026-10-25 15:09:53 local 55597 closed after 0.7 s, 268.4 MB out, 268.4 MB back
+
+2026-10-25 15:09:53 local 55600 -> 127.0.0.1:47901 authenticated
+2026-10-25 15:09:53 127.0.0.1:55601 authenticated, spliced to upstream
+256 MB echoed:      direct 489 MB/s, through both gates 359 MB/s
+
+RPC-GATE TEST DONE

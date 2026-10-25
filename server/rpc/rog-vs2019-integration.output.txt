@@ -1,0 +1,5 @@
+﻿== 2026-10-25T16:07:47
+copied CUDA 12.4.props
+copied CUDA 12.4.targets
+copied CUDA 12.4.xml
+copied Nvda.Build.CudaTasks.v12.4.dll
