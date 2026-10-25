@@ -1,0 +1,16 @@
+warmup A-stock: pp 2161.0 tg 67.0
+warmup B-auth: pp 2256.0 tg 67.0
+round 0 A-stock: pp512  2286.0  tg128  67.00
+round 0 B-auth: pp512  2137.0  tg128  67.00
+round 1 A-stock: pp512  1988.0  tg128  67.00
+round 1 B-auth: pp512  2109.0  tg128  67.00
+round 2 A-stock: pp512  2257.0  tg128  67.00
+round 2 B-auth: pp512  2006.0  tg128  67.00
+round 3 A-stock: pp512  2147.0  tg128  68.00
+round 3 B-auth: pp512  2216.0  tg128  67.00
+round 4 A-stock: pp512  2283.0  tg128  67.00
+round 4 B-auth: pp512  2129.0  tg128  67.00
+
+A-stock: tg128 median 67.00 (range 67.00-68.00)  pp512 median 2257.0 (range 1988.0-2286.0)
+B-auth: tg128 median 67.00 (range 67.00-67.00)  pp512 median 2129.0 (range 2006.0-2216.0)
+AB DONE
