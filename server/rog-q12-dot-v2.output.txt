@@ -1,0 +1,17 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+gpu state at start (temp, sm clock, power): 42, 210 MHz, 16.10 W
+real tensor (18944, 3584)
+
+  B | cuBLAS ms | anchor ms  x   | dot2 ms  x     GB/s | BM  BK BN w s | rel
+  1 |     0.347 |   1.573 x0.22 |  0.328 x1.06   310 | 64 128 16 2 2 | 2.5e-03
+  2 |     0.359 |   0.286 x1.25 |  0.296 x1.21   344 | 16 128 16 2 3 | 2.2e-03
+  4 |     0.402 |   0.280 x1.44 |  0.287 x1.40   355 | 32 128 16 4 3 | 2.3e-03
+  8 |     0.387 |   0.445 x0.87 |  0.308 x1.26   330 | 16 128 16 2 2 | 2.1e-03
+ 16 |     0.362 |   0.893 x0.41 |  0.283 x1.28   359 | 64 128 16 2 2 | 1.9e-03
+ 32 |     0.352 |   1.788 x0.20 |  0.359 x0.98   283 | 16 128 32 2 2 | 1.7e-03
+ 64 |     0.356 |   3.601 x0.10 |  0.368 x0.97   276 | 32  64 64 4 3 | 2.7e-03
+    fail (64, 128, 64, 2, 4): out of resource: shared memory, Required: 102520, Hardware limit: 101376. Reducing block sizes or `n
+    fail (64, 128, 64, 4, 4): out of resource: shared memory, Required: 102520, Hardware limit: 101376. Reducing block sizes or `n
+
+gpu state at end (temp, sm clock, power): 50, 1980 MHz, 63.70 W
+DOT2 SWEEP DONE

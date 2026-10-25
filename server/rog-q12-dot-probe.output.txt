@@ -1,0 +1,7 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+B=16: cuBLAS bf16 0.382 ms
+  full     : 0.494 ms  x0.77 vs bf16  206 GB/s  @ BM,BK,w,s (32, 128, 2, 2)
+  no-lut   : 0.263 ms  x1.45 vs bf16  388 GB/s  @ BM,BK,w,s (32, 128, 2, 3)
+  bf16-tile: 0.324 ms  x1.18 vs bf16  419 GB/s  @ BM,BK,w,s (64, 128, 2, 2)
+  no-dot   : 0.276 ms  x1.38 vs bf16  370 GB/s  @ BM,BK,w,s (32, 128, 2, 2)
+PROBE DONE

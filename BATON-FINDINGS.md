@@ -37,6 +37,14 @@ fused path at batch 1 replaces every linear-layer oneDNN GEMM) would
 free-run across both cards for the bulk of each step, taking the lock only
 around the remaining oneDNN calls (attention internals, lm_head).
 
+Correction (same day, later): an earlier internal conclusion that "XMX
+cannot be fed from in-register unpacked tiles" was wrong - a controlled
+4-mode probe (server/arc-dot-probe.input.py) shows a plain bf16 tile drives
+tl.dot at 96% of the oneDNN floor on the B60. The real cost in the failed
+kernels was a data-dependent LUT gather inside the tl.dot loop, which
+breaks software pipelining on BOTH the Intel and NVIDIA Triton backends
+(confirmed on an RTX 3070 by the same probe design).
+
 ## Related teardown behavior
 
 Separately: a process whose rank threads are parked inside the two-card

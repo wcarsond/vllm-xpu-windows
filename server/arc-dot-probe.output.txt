@@ -1,0 +1,6 @@
+B=16: oneDNN bf16 0.316 ms
+  full     : 0.505 ms  x0.63 vs bf16  202 GB/s  @ BM,BK,w (32, 64, 2)
+  no-lut   : 0.397 ms  x0.79 vs bf16  256 GB/s  @ BM,BK,w (64, 64, 4)
+  bf16-tile: 0.330 ms  x0.96 vs bf16  411 GB/s  @ BM,BK,w (16, 128, 2)
+  no-dot   : 0.382 ms  x0.83 vs bf16  266 GB/s  @ BM,BK,w (32, 128, 2)
+ARC PROBE DONE

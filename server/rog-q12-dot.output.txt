@@ -1,0 +1,39 @@
+﻿2.11.0+cu128 3.8.0 NVIDIA GeForce RTX 3070
+gpu state at start (temp, sm clock, power): 44, 1725 MHz, 48.12 W
+real tensor (18944, 3584)
+main plane differs from real weights at 37171 positions (exceptions: 37171)
+
+B=4: cuBLAS bf16 0.372 ms
+  sb anchor (BN=4 BK=512 w=1): 0.292 ms  x1.28
+  dot configs: 54 pass, 0 WRONG, 0 failed to build/run so far
+  dot BM=32 BK=128 BN=16 w=2 s=3: 0.491 ms  x0.76 vs bf16  207 GB/s  rel=1.6e-03
+  dot BM=16 BK=128 BN=16 w=2 s=3: 0.491 ms  x0.76 vs bf16  207 GB/s  rel=1.6e-03
+  dot BM=32 BK=128 BN=16 w=2 s=2: 0.494 ms  x0.75 vs bf16  206 GB/s  rel=1.6e-03
+
+B=8: cuBLAS bf16 0.365 ms
+  sb anchor (BN=8 BK=512 w=1): 0.430 ms  x0.85
+  dot configs: 54 pass, 0 WRONG, 0 failed to build/run so far
+  dot BM=32 BK=128 BN=16 w=2 s=2: 0.485 ms  x0.75 vs bf16  210 GB/s  rel=1.9e-03
+  dot BM=16 BK=128 BN=16 w=2 s=3: 0.490 ms  x0.74 vs bf16  208 GB/s  rel=1.9e-03
+  dot BM=16 BK=128 BN=16 w=2 s=2: 0.523 ms  x0.70 vs bf16  195 GB/s  rel=1.9e-03
+
+B=16: cuBLAS bf16 0.370 ms
+  dot configs: 54 pass, 0 WRONG, 0 failed to build/run so far
+  dot BM=32 BK=128 BN=16 w=2 s=2: 0.484 ms  x0.76 vs bf16  210 GB/s  rel=1.5e-03
+  dot BM=16 BK=128 BN=16 w=2 s=3: 0.515 ms  x0.72 vs bf16  198 GB/s  rel=1.5e-03
+  dot BM=16 BK=128 BN=16 w=2 s=2: 0.522 ms  x0.71 vs bf16  195 GB/s  rel=1.5e-03
+
+B=32: cuBLAS bf16 0.346 ms
+  dot configs: 108 pass, 0 WRONG, 0 failed to build/run so far
+  dot BM=32 BK= 64 BN=32 w=2 s=3: 0.515 ms  x0.67 vs bf16  198 GB/s  rel=2.2e-03
+  dot BM=16 BK=128 BN=32 w=2 s=3: 0.528 ms  x0.66 vs bf16  193 GB/s  rel=2.2e-03
+  dot BM=32 BK= 64 BN=32 w=4 s=2: 0.540 ms  x0.64 vs bf16  188 GB/s  rel=2.2e-03
+
+B=64: cuBLAS bf16 0.348 ms
+  dot configs: 162 pass, 0 WRONG, 0 failed to build/run so far
+  dot BM=64 BK= 64 BN=64 w=4 s=3: 0.607 ms  x0.57 vs bf16  168 GB/s  rel=3.1e-03
+  dot BM=64 BK= 64 BN=64 w=8 s=3: 0.639 ms  x0.54 vs bf16  159 GB/s  rel=3.1e-03
+  dot BM=64 BK= 64 BN=64 w=8 s=2: 0.663 ms  x0.53 vs bf16  154 GB/s  rel=3.1e-03
+
+gpu state at end (temp, sm clock, power): 54, 1965 MHz, 93.95 W
+DOT SWEEP DONE
