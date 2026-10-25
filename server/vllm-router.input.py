@@ -29,6 +29,17 @@ DEFAULTS = {"tp": "2", "max_len": "32768", "util": "0.90", "tool_parser": "herme
 # default 256 refused); one user's editor never has 16 requests in flight.
 ONEPROC = "vllm.v1.executor.oneproc_executor.OneProcExecutor"
 
+# response cache (off unless [router] cache=1). Lazy so nothing loads when off. See cache.py.
+CACHE = {"db": None}
+
+
+def cache_db(router):
+    if CACHE["db"] is None:
+        import cache as _cache
+        path = router.get("cache_db") or str(HERE / "cache.db")
+        CACHE["db"] = _cache.open_db(path)
+    return CACHE["db"]
+
 
 def log(s):
     line = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {s}"
@@ -275,6 +286,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(404, {"error": {"message": f"unknown model '{model_id}'; known: {', '.join(models)}",
                                               "type": "invalid_request_error"}})
         streaming = bool(body.get("stream"))
+
+        # response cache: a hit serves HERE, before any model switch (so a hit also skips the 2.5-min swap).
+        # Wrapped so a cache fault never breaks serving - on any error cctx stays None and we take the normal path.
+        cctx = None
+        if router.get("cache", "0") == "1":
+            try:
+                import cache as _cache
+                db = cache_db(router)
+                kbody = dict(body); kbody["model"] = model_id
+                k = _cache.request_key(kbody)
+                if k:
+                    hit = _cache.get(db, k, model_id)
+                    if hit is not None:
+                        if streaming:
+                            self.send_response(200)
+                            self.send_header("Content-Type", "text/event-stream")
+                            self.send_header("Cache-Control", "no-cache")
+                            self.send_header("Transfer-Encoding", "chunked")
+                            self.end_headers()
+                            self._chunk(_cache.as_sse(hit) or b"")
+                            self._chunk(b"")
+                            self.wfile.write(b"\r\n")
+                        else:
+                            self._json(200, json.loads(hit))
+                        log(f"cache HIT {k[:12]} {model_id} (no compute, no switch)")
+                        return
+                    cctx = (db, k, _cache)
+            except Exception as e:
+                log(f"cache check skipped: {e}")
+
         headers_sent = False
         needs_switch = not (ENGINE.model_id == model_id and ENGINE.ready and ENGINE.alive())
 
@@ -313,12 +354,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ENGINE.inflight += 1
         ENGINE.last_used = time.time()
         try:
-            self._forward(raw, headers_sent)
+            self._forward(raw, headers_sent, cctx, streaming, model_id)
         finally:
             ENGINE.inflight -= 1
             ENGINE.last_used = time.time()
 
-    def _forward(self, raw, headers_sent):
+    def _forward(self, raw, headers_sent, cctx=None, streaming=False, model_id=None):
         try:
             conn = http.client.HTTPConnection("127.0.0.1", ENGINE.upstream_port, timeout=900)
             fwd = {k: v for k, v in self.headers.items()
@@ -342,20 +383,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_header(k, v)
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
+        capture = cctx is not None and resp.status == 200
+        buf = [] if capture else None
         try:
             while True:
                 piece = resp.read1(65536) if hasattr(resp, "read1") else resp.read(65536)
                 if not piece:
                     break
                 self._chunk(piece)
+                if capture:
+                    buf.append(piece)
                 ENGINE.last_used = time.time()       # a token went out: idle counts from the LAST token, not the request
             self._chunk(b"")
             self.wfile.write(b"\r\n")
             self.wfile.flush()
         except (OSError, ConnectionError):
+            capture = False    # client/stream broke: never cache a partial
             pass           # client went away mid-stream; vLLM finishes or aborts on its own
         finally:
             conn.close()
+        # write-time validation happens in cache.put(); done AFTER the client is served, so caching never delays a token
+        if capture:
+            try:
+                db, k, _cache = cctx
+                joined = b"".join(buf).decode("utf-8", "replace")
+                if streaming:
+                    r = _cache.assemble_stream(joined)
+                    if r:
+                        cbody, fr, tool, toks = r
+                        _cache.put(db, k, model_id, json.dumps(cbody), toks, fr, tool)
+                else:
+                    obj = json.loads(joined)
+                    ch = (obj.get("choices") or [{}])[0]
+                    msg = ch.get("message") or {}
+                    _cache.put(db, k, model_id, joined, (obj.get("usage") or {}).get("completion_tokens"),
+                               ch.get("finish_reason"), bool(msg.get("tool_calls")))
+            except Exception as e:
+                log(f"cache write skipped: {e}")
 
 
 class Server(http.server.ThreadingHTTPServer):
