@@ -95,3 +95,11 @@ be reaped by process termination, and the UR loader should honor adapter
 restriction. Minidump available (`tools/zombie-26224.dmp` pattern);
 repro: any torch-xpu two-card process on this stack with the adapter
 present, then exit.
+
+Footnote (op-enum hazard, concrete case): ggml-rpc serializes graph ops as
+raw enum integers with no count/version guard on either side. Upstream
+added GGML_OP_TOP_K_MASK between this tree's base (2145525a) and b11886,
+so every op numbered after it differs between the two trees - an RPC pair
+mixed across them mis-dispatches ops silently even when the RPC protocol
+versions match. Worth an upstream issue: an op-count (or op-list hash) in
+the HELLO would turn silent corruption into a clean refusal.
