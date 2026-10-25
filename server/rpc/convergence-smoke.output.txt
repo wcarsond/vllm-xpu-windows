@@ -1,0 +1,21 @@
+== devices (keyed, --rpc 192.168.0.12:47000) ==
+Available devices:
+  Vulkan0: Intel(R) Graphics (36931 MiB, 47639 MiB free)
+  Vulkan1: Intel(R) Arc(TM) Pro B60 Graphics (24382 MiB, 23613 MiB free)
+  Vulkan2: Intel(R) Arc(TM) Pro B60 Graphics (24382 MiB, 23613 MiB free)
+  RPC0: 192.168.0.12:47000 (8191 MiB, 7060 MiB free)
+parsed: vk=['Vulkan1', 'Vulkan2'] rpc=['RPC0']
+== keyless connect: REFUSED (good) ==
+== warm-up (discarded) ==
+round 0 two-b60-exchange   pp512 2798.79  tg128 71.89
+round 0 three-way          pp512 2455.63  tg128 59.54
+round 1 two-b60-exchange   pp512 2791.4   tg128 71.73
+round 1 three-way          pp512 2059.47  tg128 59.34
+round 2 two-b60-exchange   pp512 2794.97  tg128 71.71
+round 2 three-way          pp512 2444.45  tg128 59.55
+== medians over 3 interleaved rounds ==
+two-b60-exchange   pp512  2794.97   tg128    71.73
+three-way          pp512  2444.45   tg128    59.54
+== three-way completion (greedy, 48 tok) ==
+The capital of France is Paris. Paris is located in the northern part of France, on the Seine River. It is the largest city in France and also the capital of the European Union. Paris is known for its beautiful architecture, art museums, and delicious food
+CONVERGENCE SMOKE DONE

@@ -1,0 +1,17 @@
+== gate 2: greedy-identical, single vs two-B60 split ==
+single len 0 / split len 0 / IDENTICAL: True
+== gate 3: warm-up (discarded) ==
+round 0 single-b60       pp512 2803.0   tg128 74.49
+round 0 two-b60-comm     pp512 2789.61  tg128 72.0
+round 0 two-b60-nocomm   pp512 2794.92  tg128 71.95
+round 1 single-b60       pp512 2802.88  tg128 74.49
+round 1 two-b60-comm     pp512 2781.75  tg128 71.95
+round 1 two-b60-nocomm   pp512 2772.37  tg128 71.92
+round 2 single-b60       pp512 2803.82  tg128 74.63
+round 2 two-b60-comm     pp512 2787.05  tg128 72.01
+round 2 two-b60-nocomm   pp512 2784.57  tg128 72.02
+== medians over 3 interleaved rounds ==
+single-b60       pp512  2803.00   tg128    74.49
+two-b60-comm     pp512  2787.05   tg128    72.00
+two-b60-nocomm   pp512  2784.57   tg128    71.95
+V8 GATES DONE

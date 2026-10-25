@@ -1,0 +1,10 @@
+== warm-up (discarded), workers/lane=4 ==
+warm-board     N=8  wall   3.05s  aggregate  335.9 tok/s  ticket latency med  3.00s max  3.05s
+warm-single    N=4  wall   3.05s  aggregate  168.1 tok/s  ticket latency med  3.03s max  3.04s
+board-2lane    N=8  wall   3.10s  aggregate  330.5 tok/s  ticket latency med  3.04s max  3.10s
+single-lane    N=8  wall   3.95s  aggregate  259.6 tok/s  ticket latency med  3.93s max  3.95s
+board-2lane    N=16  wall   5.98s  aggregate  342.7 tok/s  ticket latency med  2.99s max  2.99s
+single-lane    N=16  wall   7.68s  aggregate  266.6 tok/s  ticket latency med  3.84s max  3.84s
+board-2lane    N=32  wall  12.24s  aggregate  334.7 tok/s  ticket latency med  3.06s max  3.09s
+single-lane    N=32  wall  15.51s  aggregate  264.1 tok/s  ticket latency med  3.91s max  3.93s
+BOARD RACE DONE

@@ -1,0 +1,22 @@
+== gate 2: greedy-identical, single vs two-B60 -sm tensor split ==
+single len 1282 / split len 1282 / IDENTICAL: False
+first divergence at char 1237: '9.3 t/s | Generation: 58.5 t/s ]\n\n\nExiting...' vs '0.3 t/s | Generation: 24.0 t/s ]\n\n\nExiting...'
+== gate 3: warm-up (discarded) ==
+round 0 single-b60       pp512 2802.95  tg128 74.53
+round 0 two-tensor-comm  pp512 3063.13  tg128 26.8
+round 0 two-tensor-nocomm pp512 2427.72  tg128 43.48
+round 0 two-layer-ref    pp512 2789.2   tg128 72.13
+round 1 single-b60       pp512 2803.61  tg128 74.53
+round 1 two-tensor-comm  pp512 3014.46  tg128 26.0
+round 1 two-tensor-nocomm pp512 2396.82  tg128 43.23
+round 1 two-layer-ref    pp512 2783.97  tg128 71.89
+round 2 single-b60       pp512 2801.71  tg128 74.31
+round 2 two-tensor-comm  pp512 3031.43  tg128 27.08
+round 2 two-tensor-nocomm pp512 2435.91  tg128 43.27
+round 2 two-layer-ref    pp512 2787.28  tg128 72.03
+== medians over 3 interleaved rounds ==
+single-b60       pp512  2802.95   tg128    74.53
+two-tensor-comm  pp512  3031.43   tg128    26.80
+two-tensor-nocomm pp512  2427.72   tg128    43.27
+two-layer-ref    pp512  2787.28   tg128    72.03
+V8 GATES DONE
