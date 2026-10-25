@@ -1,0 +1,2 @@
+setup done; racing triton(card0) vs oneDNN(card1)
+VERDICT: SURVIVED - triton(card0) concurrent with oneDNN(card1), 2000 iters each. Only oneDNN x oneDNN collisions need the baton.

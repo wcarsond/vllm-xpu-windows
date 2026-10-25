@@ -1,0 +1,7 @@
+devices: 2
+packed on both cards
+ARM B elementwise (control) card0: 3000 iters in 0.51 s (5921/s), rel 0.00e+00
+ARM B elementwise (control) card1: 3000 iters in 0.51 s (5880/s), rel 0.00e+00
+ARM A triton gemv (hypothesis) card0: 3000 iters in 0.25 s (11820/s), rel 3.13e-03
+ARM A triton gemv (hypothesis) card1: 3000 iters in 0.25 s (11820/s), rel 3.53e-03
+VERDICT: concurrent Triton GEMV submission on two cards from two threads SURVIVED 3000 iterations, correct on both - the baton is not needed for the Triton linear stack
