@@ -92,6 +92,15 @@ reassociation, 1.08x faster at batch-1 GEMV** (~9 GB back on this pair; 14B bf16
 pair). The gap to the 1.23x byte-ideal is unpack ALU not fully hidden; bigger models are more memory-bound per
 token, so they keep more of the win.
 
+**Whole model, for real** (`q13-pack-model.input.py`): every tensor of Qwen3-1.7B packed and round-tripped
+EXACT. Per-TENSOR LUTs failed honestly first - `embed_tokens` and `lm_head` came in at band 33, one exponent
+over the 32-entry budget, and being the two fattest tensors they dragged whole-model r to 0.8699 (the 14B
+extrapolation missed the card by 0.9 GB). Per-CHUNK LUTs (1M elements, a 64-byte LUT each - the same bounds
+instrument at finer grain) absorb it completely: 2051 chunks, zero fallbacks, zero verify failures, widest
+chunk band 27, whole-model **r = 0.8125 exactly**. A 28.0 GB bf16 14B packs to 22.8 GB: **one 24 GB card.**
+Local bounds also answer the vision worry (wide scale spreads at depth): the chunk tracks the local band, so no
+layer's dynamic range can blow the format.
+
 ## Next
 
 - **Fixed-width is the production codec, and it is measured** (`fixed-codec.input.py`): a sign+mantissa byte,
