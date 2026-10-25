@@ -64,3 +64,34 @@ cleanly - so it is specific to exiting with exchange kernels in flight.
 ```
 
 Each safe probe writes its verdict to its `.output.txt` before exiting.
+
+## The unkillable-process defect, root-caused (2026-10-25 evening)
+
+Symptom: any process that used the two-card path could survive its own
+exit - and every kill (`os._exit`, `TerminateProcess` from inside,
+`taskkill /F`, `Stop-Process -Force`) - as a 1-thread corpse burning a
+full core, until an elevated Task Manager kill or a ~20-minute timeout.
+
+Forensics (nine controlled rounds, each changing one variable):
+- The corpse's surviving thread exists DURING NORMAL OPERATION: a healthy
+  engine shows 86 threads with exactly one in state Running; the same
+  thread id anchors the corpse. It is immune to unelevated termination.
+- A procdump minidump + stack scan names it: the thread parks in ntdll
+  with its frames in **igdrcl64.dll** (the OpenCL compute runtime),
+  reached via **ur_adapter_opencl.dll / ur_loader.dll** - the oneAPI
+  Unified Runtime's OpenCL adapter, which the loader initializes even
+  though all compute in this stack runs on Level Zero.
+- `ONEAPI_DEVICE_SELECTOR=level_zero:*` does not prevent the adapter
+  loading (it filters devices, not adapters); `UR_ADAPTERS_FORCE_LOAD`
+  pointed at the Level-Zero adapter is ignored by this UR build. Both
+  were verified by module census of the resulting corpses.
+- Renaming `ur_adapter_opencl.dll` (venv Library/bin) so it cannot load:
+  the engine runs identically (generation verified) and a PLAIN exit
+  completes in 2.5 s. Reproduced zero zombies since.
+
+Mitigation shipped: `ur_adapter_opencl.dll` -> `.disabled` in the serving
+venv. For Intel: the OpenCL runtime should not spin a thread that cannot
+be reaped by process termination, and the UR loader should honor adapter
+restriction. Minidump available (`tools/zombie-26224.dmp` pattern);
+repro: any torch-xpu two-card process on this stack with the adapter
+present, then exit.
