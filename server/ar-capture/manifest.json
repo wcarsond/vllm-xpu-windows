@@ -1,0 +1,760 @@
+[
+ {
+  "call": 0,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 1,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 0,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 1,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 2,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 2,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 3,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 4,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 3,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 4,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 5,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 5,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 6,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 7,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 6,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 7,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 8,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 8,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 9,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 10,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 9,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 10,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 11,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 11,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 12,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 13,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 12,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 13,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 14,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 14,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 15,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 16,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 15,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 16,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 17,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 17,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 18,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 19,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 18,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 19,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 20,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 20,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 21,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 22,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 21,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 22,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 23,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 23,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 24,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 25,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 24,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 25,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 26,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 26,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 27,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 28,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 27,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 28,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 29,
+  "rank": 0,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 29,
+  "rank": 1,
+  "shape": [
+   12582912
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 25165824
+ },
+ {
+  "call": 30,
+  "rank": 0,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 31,
+  "rank": 0,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 30,
+  "rank": 1,
+  "shape": [
+   8192,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 58720256
+ },
+ {
+  "call": 31,
+  "rank": 1,
+  "shape": [
+   16777216
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 33554432
+ },
+ {
+  "call": 342,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 342,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 343,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 343,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 344,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 344,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 345,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 345,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 346,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 346,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 347,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 347,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 348,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 348,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 349,
+  "rank": 0,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ },
+ {
+  "call": 349,
+  "rank": 1,
+  "shape": [
+   1,
+   3584
+  ],
+  "dtype": "torch.bfloat16",
+  "bytes": 7168
+ }
+]
