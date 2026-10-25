@@ -1,0 +1,14 @@
+The sky appears blue because of a phenomenon called Rayleigh scattering, where shorter wavelengths of light, such as blue, are scattered more easily by molecules and particles in the atmosphere. This causes the blue light to be dispersed in all directions, making the sky appear blue to an observer on the ground.
+
+> EOF by user
+
+
+0.16.183.271 I common_perf_print:    sampling time =      14.96 ms
+0.16.183.272 I common_perf_print:    samplers time =       6.35 ms /    79 tokens
+0.16.183.273 I common_perf_print:        load time =   14151.02 ms
+0.16.183.274 I common_perf_print: prompt eval time =     203.59 ms /    19 tokens (   10.72 ms per token,    93.32 tokens per second)
+0.16.183.275 I common_perf_print:        eval time =    1441.49 ms /    59 runs   (   24.43 ms per token,    40.93 tokens per second)
+0.16.183.276 I common_perf_print:       total time =    1661.26 ms /    78 tokens
+0.16.183.277 I common_perf_print: unaccounted time =       1.21 ms /   0.1 %      (total - sampling - prompt eval - eval) / (total)
+0.16.183.277 I common_perf_print:    graphs reused =         58
+0.16.183.278 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
