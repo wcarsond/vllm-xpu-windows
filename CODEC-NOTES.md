@@ -136,6 +136,17 @@ The seam is the quantization plug-in: `model_executor/layers/quantization/` (awq
    Expected: 7B bf16 15.2 -> 12.4 GB resident, 14B bf16 becomes single-card loadable, decode 1.0-1.08x.
 4. KV cache is a separate lane (`quantization/kv_cache.py` precedent; KV8 measured free earlier).
 
+**Shipped and smoked** (`q13.py` on the fork's `windows-xpu` branch, commit 4acf2ade; harness
+`q13-smoke.input.py`, unit test `q13-unit.input.py`): a control pair of bf16 runs is token-identical (the
+stack is deterministic, so the identity test is valid), Q13 engages inside the EngineCore process, model
+memory drops 0.93 -> 0.81 GiB on the 0.5B, and **all prompts are GREEDY-IDENTICAL to bf16**. Three bugs found
+by the harness on the way, each killed by measurement: no `__main__` guard under spawn (the Windows hang), the
+parent process's counters are blind to the EngineCore process, and a dropped `& 0xF` in the torch nibble pack -
+the unit test fingerprinted it from its 25% mismatch rate (the high index bit bleeding into the partner
+nibble). v1 packs after load: steady-state shrinks (vLLM's profiler turns the freed bytes into KV blocks
+automatically) but the load-time peak is still full bf16 - the loader-pass pack is the fit-cliff lap. MoE
+experts route through FusedMoE and are not yet covered (Q13MoEMethod off the experts_int8 template).
+
 ## Next
 
 - **Fixed-width is the production codec, and it is measured** (`fixed-codec.input.py`): a sign+mantissa byte,

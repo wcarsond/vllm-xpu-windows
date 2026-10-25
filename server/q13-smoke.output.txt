@@ -1,0 +1,9 @@
+run 2026-10-25 03:17:35  model C:\Users\claude\models-hf\Qwen2.5-0.5B-Instruct
+[bf16 #1] engine up in 12.8 s
+[bf16 #2 (control)] engine up in 12.3 s
+[q13] engine up in 13.5 s
+CONTROL bf16-vs-bf16 identical: True  (if False, token identity is an invalid test on this stack)
+prompt 0: bf16-vs-q13 identical: True
+prompt 1: bf16-vs-q13 identical: True
+prompt 2: bf16-vs-q13 identical: True
+RESULT: GREEDY-IDENTICAL
