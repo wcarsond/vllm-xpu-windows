@@ -1,0 +1,5 @@
+engine up 143.2 s
+GEN: 'The sky appears blue because of a phenomenon called Rayleigh scatterin'
+GEN: '# n is the number of terms in the sequence\n    if n <= 0:\n        retu'
+DECODE 128 tok in 2.18 s = 58.6 tok/s (graphs, TP=2, q12)
+Q12-TP2 SMOKE DONE
