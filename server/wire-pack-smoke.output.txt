@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "C:\Users\claude\scripts\vllm-xpu-windows\server\wire-pack-smoke.input.py", line 48, in <module>
+    p = subprocess.run([PY, str(HERE / "wire-pack-child.py"), flag],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wcars\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wcars\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wcars\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1630, in _communicate
+    raise TimeoutExpired(self.args, orig_timeout)
+subprocess.TimeoutExpired: Command '['C:\\Users\\claude\\scripts\\vllm-xpu-windows\\.venv312\\Scripts\\python.exe', 'C:\\Users\\claude\\scripts\\vllm-xpu-windows\\server\\wire-pack-child.py', '0']' timed out after 1200 seconds
