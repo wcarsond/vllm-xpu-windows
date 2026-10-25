@@ -1,0 +1,19 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 15:46:21.066000 15888 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 15:46:21.068000 15888 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 15:46:21.068000 15888 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+gate B= 1: gather x1.31  selshift x1.28  
+gate B= 2: gather x0.87  selshift x0.77  
+gate B= 3: gather x0.89  selshift x0.77  
+gate B= 4: gather x0.87  selshift x0.77  
+gate B= 8: gather x0.44  selshift x0.39  
+gate B=16: gather x0.23  selshift x0.20  
+down B= 1: gather x1.40  selshift x1.34  
+down B= 2: gather x0.89  selshift x0.78  
+down B= 3: gather x0.89  selshift x0.79  
+down B= 4: gather x0.87  selshift x0.79  
+down B= 8: gather x0.44  selshift x0.39  
+down B=16: gather x0.23  selshift x0.20  
+SELECTSHIFT DONE
