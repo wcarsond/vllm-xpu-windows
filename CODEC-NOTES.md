@@ -113,6 +113,29 @@ fallbacks, zero failures, chunk bands median 21 / p95 25 / max 29, ratio **r = 0
 off the LLM's 0.8125. Vision towers band and pack exactly like language models; per-chunk bounds absorb any
 depth-wise scale spread. Activation sparsity on real frames (the mostly-empty-belt case) is the open half.
 
+**RELOM bitmap+pack as a kernel** (`triton-sparse-unpack.input.py`): 1-bit survivor bitmap + densely packed
+surviving bf16 + a per-block offset table; decode = block-local cumsum + gather + scatter. At 33% zeroed:
+11.76 bits/wt (r=0.735), 128 GB/s, EXACT. At 73% (belt-grade sparsity): **5.39 bits/wt (r=0.337), 188 GB/s,
+EXACT** - decode outruns every link by 5-7x, so the lossy lane gives ~2.97x on all of them, the fast host->card
+included. Q13-packing the survivors stacks another 19%.
+
+## Integration plan (vLLM, this port)
+
+The seam is the quantization plug-in: `model_executor/layers/quantization/` (awq/gptq/fp8/mxfp4 precedent),
+`LinearMethodBase` in `layers/linear.py` with its two hooks. The plan, grounded in this tree:
+
+1. `quantization/q13.py`: `Q13Config(QuantizationConfig)` + `Q13LinearMethod(LinearMethodBase)`.
+   - `create_weights`: allocate the sm/nib/hi planes + per-chunk LUTs. Pack inside the bug-6 private-copy
+     loader pass (it already memcpys every tensor on host) - so the host->card upload also drops 19% and cold
+     start gets faster, not slower.
+   - `apply`: route by shape - batch-1 to the tuned fused GEMV, batched to the GEMM variant; any untuned shape
+     falls back to unpack-to-scratch + torch.matmul (correct first, Creedo).
+2. Flag-gated (`--quantization q13`), byte-identical when off - same ship discipline as the router cache.
+3. Validation ladder: greedy-token identity vs bf16 on the 7B via the existing race harness
+   (`server/race-7b-depth.input.py`), then resident footprint from the driver counters, then decode tok/s.
+   Expected: 7B bf16 15.2 -> 12.4 GB resident, 14B bf16 becomes single-card loadable, decode 1.0-1.08x.
+4. KV cache is a separate lane (`quantization/kv_cache.py` precedent; KV8 measured free earlier).
+
 ## Next
 
 - **Fixed-width is the production codec, and it is measured** (`fixed-codec.input.py`): a sign+mantissa byte,
