@@ -1,0 +1,60 @@
+40 paired collectives
+
+== exponent bands (fixed-width eligibility, per 1M chunk) ==
+call    0  shape [8192, 3584]  bands [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
+call    1  shape [16777216]  bands [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
+call    2  shape [12582912]  bands [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
+call    3  shape [8192, 3584]  bands [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+call    4  shape [16777216]  bands [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+call    5  shape [12582912]  bands [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+worst band: 15  (fits 32 -> 13-bit applies)
+
+== RELOM zeroing of HALVES, error on the SUM (per-row tau) ==
+tau      zeroed   r(pack)  relL2(sum)  relMax(sum)   [mean over calls]
+0.001     44.9%    0.614    1.37e-03    4.76e-04
+0.003     49.0%    0.572    6.66e-03    1.56e-03
+0.01      58.1%    0.481    3.01e-02    5.66e-03
+0.03      68.2%    0.381    8.14e-02    1.83e-02
+
+== per-call zeroed fraction at tau=0.003 (layer spread) ==
+call    0:  50.5% zeroable
+call    1:  50.5% zeroable
+call    2:  50.5% zeroable
+call    3: 100.0% zeroable
+call    4: 100.0% zeroable
+call    5: 100.0% zeroable
+call    6:   1.3% zeroable
+call    7:   1.3% zeroable
+call    8:   1.3% zeroable
+call    9: 100.0% zeroable
+call   10: 100.0% zeroable
+call   11: 100.0% zeroable
+call   12:   6.6% zeroable
+call   13:   6.6% zeroable
+call   14:   6.6% zeroable
+call   15: 100.0% zeroable
+call   16: 100.0% zeroable
+call   17: 100.0% zeroable
+call   18:   1.9% zeroable
+call   19:   1.9% zeroable
+call   20:   1.9% zeroable
+call   21: 100.0% zeroable
+call   22: 100.0% zeroable
+call   23: 100.0% zeroable
+call   24:  38.2% zeroable
+call   25:  38.2% zeroable
+call   26:  38.2% zeroable
+call   27: 100.0% zeroable
+call   28: 100.0% zeroable
+call   29: 100.0% zeroable
+call   30:  44.8% zeroable
+call   31:  44.8% zeroable
+call  342:  52.5% zeroable
+call  343:   6.8% zeroable
+call  344:   2.7% zeroable
+call  345:   2.5% zeroable
+call  346:   1.4% zeroable
+call  347:   1.9% zeroable
+call  348:   5.8% zeroable
+call  349:   2.1% zeroable
+ANALYZE DONE

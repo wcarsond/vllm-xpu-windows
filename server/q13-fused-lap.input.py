@@ -24,8 +24,8 @@ if __name__ == "__main__":
     if os.environ.get("Q13_LAP_BF16", "0") == "1":
         tag, quant = "bf16", None
     else:
-        tag = "unpack" if os.environ.get("VLLM_Q13_FUSED", "1") == "0" else "fused"
-        quant = "q13"
+        tag = os.environ.get("Q13_LAP_QUANT", "q13") + ("-unpack" if os.environ.get("VLLM_Q13_FUSED", "1") == "0" else "-fused")
+        quant = os.environ.get("Q13_LAP_QUANT", "q13")
     llm = LLM(model=MODEL, quantization=quant, dtype="bfloat16", max_model_len=2048,
               gpu_memory_utilization=GPU_MEM, enforce_eager=True)
     sp = SamplingParams(temperature=0.0, max_tokens=48)

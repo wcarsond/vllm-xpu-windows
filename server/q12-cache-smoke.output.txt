@@ -1,0 +1,4 @@
+run 1: up 25.8 s, cache files 0 -> 96, text 'Paris. It is the largest city in the world by pop
+run 2: up 17.1 s, cache files 96 -> 96, text 'Paris. It is the largest city in the world by pop
+VERDICT: run2 HIT (faster) 25.8 -> 17.1 s, text identical: True
+CACHE SMOKE DONE

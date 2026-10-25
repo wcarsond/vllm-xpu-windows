@@ -1,0 +1,14 @@
+worst 8 tensors by exception fraction (beyond top-16 exponents/chunk):
+   0.0757%  model.layers.1.self_attn.q_proj.weight  (12.8M)
+   0.0732%  model.layers.1.mlp.gate_proj.weight  (67.9M)
+   0.0593%  model.layers.1.self_attn.k_proj.weight  (1.8M)
+   0.0547%  model.layers.0.mlp.gate_proj.weight  (67.9M)
+   0.0497%  model.layers.1.mlp.up_proj.weight  (67.9M)
+   0.0448%  model.layers.1.mlp.down_proj.weight  (67.9M)
+   0.0402%  model.layers.2.mlp.gate_proj.weight  (67.9M)
+   0.0313%  model.layers.2.self_attn.q_proj.weight  (12.8M)
+
+model-wide: 7.62B weights, exception fraction 0.0146%
+Q12x bits/weight = 12 + 0.0146%*48 = 12.007  ->  r = 0.7504
+(Q13 today: 13 bits, r = 0.8125; floor was 10.6)
+TOP16 DONE

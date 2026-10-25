@@ -1,0 +1,28 @@
+=== rANS decode, subgroup/warps sweep | int32 L=512 RENORM=2 (prev best 20.9 @BLOCK64 defaults) ===
+  BLOCK  warps  sg   T(GB/s)  correct
+  32     1      16      5.0   EXACT <-
+  32     1      32      6.6   EXACT <-
+  32     2      16     23.1   EXACT <-
+  32     2      32     21.0   EXACT
+  32     4      16     22.8   EXACT
+  32     4      32     17.6   EXACT
+  64     1      16      2.7   EXACT
+  64     1      32      5.8   EXACT
+  64     2      16      4.5   EXACT
+  64     2      32     12.4   EXACT
+  64     4      16     20.8   EXACT
+  64     4      32     21.1   EXACT
+  128    1      16      8.4   EXACT
+  128    1      32      7.8   EXACT
+  128    2      16      4.0   EXACT
+  128    2      32      4.5   EXACT
+  128    4      16     14.2   EXACT
+  128    4      32     18.4   EXACT
+  256    1      16      8.8   EXACT
+  256    1      32      4.0   EXACT
+  256    2      16      9.6   EXACT
+  256    2      32      8.5   EXACT
+  256    4      16      7.0   EXACT
+  256    4      32      6.3   EXACT
+
+best EXACT T = 23.1 GB/s @ BLOCK,warps,sg (32, 2, 16)  (prev 20.9; spill link 25.9; rANS beats fixed-width past ~40)

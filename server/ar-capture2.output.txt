@@ -1,0 +1,68 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 10:31:50.875000 17148 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 10:31:50.876000 17148 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 10:31:50.876000 17148 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+(MainProcess pid=17148) INFO 10-25 10:31:57 [api_utils.py:286] non-default args: {'dtype': 'bfloat16', 'max_model_len': 8192, 'distributed_executor_backend': 'vllm.v1.executor.oneproc_executor.OneProcExecutor', 'tensor_parallel_size': 2, 'gpu_memory_utilization': 0.9, 'disable_log_stats': True, 'enforce_eager': True, 'model': 'C:\\Users\\claude\\models-hf\\Qwen2.5-Coder-7B-Instruct'}
+(MainProcess pid=17148) WARNING 10-25 10:31:57 [arg_utils.py:1934] The global random seed is set to 0. Since VLLM_ENABLE_V1_MULTIPROCESSING is set to False, this may affect the random state of the Python process that launched vLLM.
+(MainProcess pid=17148) INFO 10-25 10:31:57 [model.py:734] Resolved architecture: Qwen2ForCausalLM
+(MainProcess pid=17148) INFO 10-25 10:31:57 [model.py:2145] Using max model len 8192
+(MainProcess pid=17148) INFO 10-25 10:31:57 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=8192.
+(MainProcess pid=17148) WARNING 10-25 10:31:57 [vllm.py:1715] Enforce eager set, disabling torch.compile, CUDAGraphs, and JIT kernel warmup. This is equivalent to setting -cc.mode=none -cc.cudagraph_mode=none and --kernel_config.enable_jit_warmup=False
+(MainProcess pid=17148) WARNING 10-25 10:31:57 [vllm.py:1739] Inductor compilation was disabled by user settings, optimizations settings that are only active during inductor compilation will be ignored.
+(MainProcess pid=17148) INFO 10-25 10:31:57 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['native'])
+(MainProcess pid=17148) INFO 10-25 10:31:57 [vllm.py:1931] Cudagraph is disabled under eager mode
+(MainProcess pid=17148) INFO 10-25 10:31:57 [xpu.py:477] XPU platform: set server shutdown_timeout=5.
+(MainProcess pid=17148) INFO 10-25 10:31:57 [compilation.py:317] Enabled custom fusions: norm_quant, act_quant
+(MainProcess pid=17148) INFO 10-25 10:31:58 [core.py:130] Initializing a V1 LLM engine (vdev) with config: model='C:\\Users\\claude\\models-hf\\Qwen2.5-Coder-7B-Instruct', speculative_config=None, tokenizer='C:\\Users\\claude\\models-hf\\Qwen2.5-Coder-7B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=None, tokenizer_revision=None, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=8192, download_dir=None, load_format=auto, tensor_parallel_size=2, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=True, quantization=None, quantization_config=None, enforce_eager=True, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=xpu, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=C:\Users\claude\models-hf\Qwen2.5-Coder-7B-Instruct, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.NONE: 0>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['all'], 'ir_enable_torch_wrap': False, 'splitting_ops': [], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [8192], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.NONE: 0>, 'cudagraph_num_of_warmups': 0, 'cudagraph_capture_sizes': [], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': True, 'fuse_act_quant': True, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 0, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=False, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(MainProcess pid=17148) INFO 10-25 10:31:58 [xpu_worker.py:163] Windows XPU worker rank 0: ZE_AFFINITY_MASK=None, ONEAPI_DEVICE_SELECTOR=None, visible devices=2
+(MainProcess pid=17148) INFO 10-25 10:31:58 [parallel_state.py:1931] world_size=2 rank=0 local_rank=0 distributed_init_method=threaded://in-process backend=gloo
+(MainProcess pid=17148) INFO 10-25 10:31:58 [xpu_worker.py:163] Windows XPU worker rank 1: ZE_AFFINITY_MASK=None, ONEAPI_DEVICE_SELECTOR=None, visible devices=2
+(MainProcess pid=17148) INFO 10-25 10:31:58 [parallel_state.py:1931] world_size=2 rank=1 local_rank=1 distributed_init_method=threaded://in-process backend=gloo
+(MainProcess pid=17148) WARNING 10-25 10:31:58 [xpu.py:574] xccl is not enabled in this torch build, communication is not available.
+(MainProcess pid=17148) INFO 10-25 10:31:58 [xpu_communicator.py:53] XPU on Windows, one process: two-card all_reduce and all_gather through the shared in-process exchange (xpu_exchange1p)
+(MainProcess pid=17148) WARNING 10-25 10:31:58 [xpu.py:574] xccl is not enabled in this torch build, communication is not available.
+(MainProcess pid=17148) INFO 10-25 10:31:59 [parallel_state.py:2385] rank 0 in world size 2 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(MainProcess pid=17148) INFO 10-25 10:31:59 [xpu_worker.py:359] Using V2 Model Runner
+(MainProcess pid=17148) INFO 10-25 10:31:59 [oneproc_executor.py:135] one-process executor: both workers up, process groups ready (1.1 s)
+(MainProcess pid=17148) INFO 10-25 10:31:59 [model_runner.py:390] Loading model from scratch...
+(MainProcess pid=17148) INFO 10-25 10:31:59 [xpu.py:243] Using Flash Attention backend.
+(MainProcess pid=17148) INFO 10-25 10:31:59 [flash_attn.py:1171] Using FlashAttention version 2
+(MainProcess pid=17148) INFO 10-25 10:32:00 [base_loader.py:81] Initializing model took 0.443918 seconds
+(MainProcess pid=17148) INFO 10-25 10:32:00 [weight_utils.py:1139] Filesystem type for checkpoints: unknown. Checkpoint size: 14.19 GiB. Available RAM: 40.75 GiB.
+(MainProcess pid=17148) INFO 10-25 10:32:00 [weight_utils.py:1162] Auto-prefetch is disabled because the filesystem (unknown) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/4 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  25% Completed | 1/4 [00:01<00:03,  1.04s/it]
+Loading safetensors checkpoint shards:  50% Completed | 2/4 [00:02<00:02,  1.02s/it]
+Loading safetensors checkpoint shards:  75% Completed | 3/4 [00:02<00:00,  1.02it/s]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:03<00:00,  1.47it/s]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:03<00:00,  1.25it/s]
+
+(MainProcess pid=17148) INFO 10-25 10:32:03 [default_loader.py:498] Loading weights took 3.24 seconds
+(MainProcess pid=17148) INFO 10-25 10:32:03 [model_runner.py:422] Model loading took 7.12 GiB memory and 4.112586 seconds
+(MainProcess pid=17148) INFO 10-25 10:32:03 [topk_topp_sampler.py:157] Using the fused XPU kernel for top-p & top-k sampling.
+(MainProcess pid=17148) INFO 10-25 10:32:03 [torch_utils.py:287] Reducing Torch threads from 18 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(MainProcess pid=17148) INFO 10-25 10:32:07 [model_runner.py:422] Model loading took 7.12 GiB memory and 3.877564 seconds
+(MainProcess pid=17148) INFO 10-25 10:32:07 [interface.py:776] Setting kv cache block size to 64 for FLASH_ATTN backend(s).
+(MainProcess pid=17148) INFO 10-25 10:32:07 [interface.py:776] Setting kv cache block size to 64 for FLASH_ATTN backend(s).
+(MainProcess pid=17148) INFO 10-25 10:32:07 [oneproc_executor.py:139] one-process executor: model loaded on both cards (9.1 s)
+(MainProcess pid=17148) INFO 10-25 10:32:10 [gpu_worker.py:727] Available KV cache memory: 12.36 GiB
+(MainProcess pid=17148) INFO 10-25 10:32:11 [gpu_worker.py:1002] Free memory on device (23.16/23.33 GiB) on startup. Desired GPU memory utilization is (0.9, 21.0 GiB). Actual usage is 7.88 GiB for consumed memory (weights + non-torch), 0.76 GiB for peak activation, and 0.0 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=13117136999` (12.22 GiB) to fit into requested memory, or `--kv-cache-memory=15437548032` (14.38 GiB) to fully utilize gpu memory. Current kv cache memory in use is 12.36 GiB.
+(MainProcess pid=17148) INFO 10-25 10:32:11 [gpu_worker.py:1002] Free memory on device (23.16/23.33 GiB) on startup. Desired GPU memory utilization is (0.9, 21.0 GiB). Actual usage is 7.88 GiB for consumed memory (weights + non-torch), 0.82 GiB for peak activation, and 0.0 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=13058343015` (12.16 GiB) to fit into requested memory, or `--kv-cache-memory=15378450944` (14.32 GiB) to fully utilize gpu memory. Current kv cache memory in use is 12.31 GiB.
+Rendering prompts:   0%|          | 0/1 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 1/1 [00:00<00:00, 143.33it/s]
+Processed prompts:   0%|          | 0/1 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts: 100%|██████████| 1/1 [00:06<00:00,  6.61s/it, est. speed input: 766.04 toks/s, output: 2.42 toks/s]Processed prompts: 100%|██████████| 1/1 [00:06<00:00,  6.61s/it, est. speed input: 766.04 toks/s, output: 2.42 toks/s]Processed prompts: 100%|██████████| 1/1 [00:06<00:00,  6.61s/it, est. speed input: 766.04 toks/s, output: 2.42 toks/s]
+GEN: 'The conveyor belt carried the cabinet frame toward the scann'
+PREFILL-size: n=114 worst band=37 tau=0.001: zeroable mean 2.0% min 0.4% max 100.0%
+PREFILL-size: n=114 worst band=37 tau=0.003: zeroable mean 4.3% min 1.2% max 100.0%
+PREFILL-size: n=114 worst band=37 tau=0.01: zeroable mean 12.0% min 3.9% max 100.0%
+PREFILL-size: n=114 worst band=37 tau=0.03: zeroable mean 30.8% min 11.5% max 100.0%
+decode-size: n=1710 worst band=22 tau=0.001: zeroable mean 1.9% min 0.1% max 100.0%
+decode-size: n=1710 worst band=22 tau=0.003: zeroable mean 3.9% min 0.5% max 100.0%
+decode-size: n=1710 worst band=22 tau=0.01: zeroable mean 10.7% min 2.2% max 100.0%
+decode-size: n=1710 worst band=22 tau=0.03: zeroable mean 27.8% min 7.7% max 100.0%
+CAPTURE2 DONE
+(MainProcess pid=17148) INFO 10-25 10:32:18 [xpu_worker.py:397] XPUWorker shutdown: cleaning up (rank=0, local_rank=0)
+(MainProcess pid=17148) INFO 10-25 10:32:18 [xpu_worker.py:407] XPUWorker shutdown: done (rank=0, local_rank=0)
+(MainProcess pid=17148) INFO 10-25 10:32:18 [xpu_worker.py:397] XPUWorker shutdown: cleaning up (rank=1, local_rank=1)
+(MainProcess pid=17148) INFO 10-25 10:32:18 [xpu_worker.py:407] XPUWorker shutdown: done (rank=1, local_rank=1)

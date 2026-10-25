@@ -246,3 +246,36 @@ F.linear standalone (200 reps, all shapes). Wired into the GEMV.
 **1.09x - the packed model is now FASTER than the bf16 it bit-exactly
 stores**, at -19% weight VRAM and +40% KV cache. B=3 unchanged at 0.44x
 (see above - routing lap queued). Fork at 7e294c4b1a.
+
+## The sort stint (2026-10-25 midday): Q12, hostload, and the cache
+
+Carson looked at 0.8125 and saw 13/16, then asked whether we ever built his
+original Factorio sort - file the rare stuff under a different pointer so
+the common case doesn't pay a bit for it. We hadn't. Measured it: sort each
+chunk's exponent LUT by OCCURRENCE and the top 16 cover 99.985% of all
+7.62B weights of the 7B (worst tensor 0.076%). So the hi bitmap dies: 4-bit
+nibble for the common case, rare exponents leave the bus into a per-row
+exception list with their exact values. 12.007 bits/weight, r = 0.7504 -
+12/16 plus a sliver, still bit-exact.
+
+Build notes with the scars: the CSR exception tail started with a 64-cap
+per row and a REAL down_proj row blew past it - exceptions cluster by row
+structure, not Poisson. Wave-read loop, no cap, zero-exception rows (99.9%)
+skip free. 7B in-engine: B=1 36.5 vs 30.0 bf16 = 1.22x (q13: 1.09x), B=3
+0.44 -> 0.56x, weights 14.19 -> 11.22 GiB, KV +44%, text identical.
+
+Hostload (the loader-pass pack): create weights on CPU, checkpoint loads to
+host, pack there, upload planes only. Loader's own peak line: 14.25 -> 2.04
+GiB. The card never holds the bf16 model - the 14B-on-one-card door is open.
+Pack cache on top: content-fingerprint keyed, pack once ever (0.5B restart
+25.8 -> 17.1 s, 96 plane files, identical text).
+
+Wire findings the same day: real all-reduce traffic is DENSE (4.3% zeroable
+at tau=0.003 - RELOM retired from the wire, its home is pre-matmul), wire
+bands hit 37 > 32 so the flat 5-bit LUT can't serve the wire; the top-16 +
+exceptions scheme is REQUIRED there. One format family for resident and
+wire. rANS retune with the new subgroup knobs: 20.9 -> 23.1 GB/s - still
+the slow-link specialist, dial stands. In-proc engine harnesses wedge at
+exit in the driver (kernel-stuck, unkillable, ~1 core + 5-7 GB RAM each,
+found from Carson's phone); os._exit(0) after outputs is the pattern now.
+Fork at dfcca6ca81.
