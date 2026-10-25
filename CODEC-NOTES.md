@@ -71,6 +71,21 @@ LL all_reduce exchange (threads under the baton), compressing its payload - not 
 the driver faults on. The clean overlap win is the single-card spill path: host -> card, decode on the same
 card (`pipeline-spill.input.py`, written, not yet measured).
 
+## Q13: the resident form (measured)
+
+The fixed-width planes are random-access, so they also work as a RESIDENT format with the unpack fused into the
+matmul - a quant level that does not exist elsewhere: **bf16 in 81% of the VRAM, bit-identical**. GEMV at batch 1
+(the memory-bound decode case), W 8192x8192, unpack in-register before the multiply:
+
+| lap | kernel | result |
+|---|---|---|
+| 1 (`triton-fused-gemv.input.py`) | per-element plane loads | bitwise EXACT, **0.64x** - nibble byte fetched 2x, bitmap byte 8x |
+| 2 (`triton-fused-gemv2.input.py`) | word-packed int32 loads, 2D-broadcast shifts in registers | bitwise EXACT, **1.02x** (0.293 vs 0.298 ms; 458 GB/s effective vs a 450 GB/s roofline reference) |
+
+Honest reading: 1.02x is parity within noise - the claim is "no speed penalty", not "faster". The prize is the
+footprint: ~19% of weight VRAM back at zero loss (~9 GB on this pair). The 1.23x ideal would need the unpack ALU
+fully hidden under the memory time; a BK/num_warps lap may find more.
+
 ## Next
 
 - **Fixed-width is the production codec, and it is measured** (`fixed-codec.input.py`): a sign+mantissa byte,
