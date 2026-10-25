@@ -1,0 +1,28 @@
+C:\Users\claude\scripts\q12-rog\q12env\lib\site-packages\torch\_subclasses\functional_tensor.py:307: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\pytorch\torch\csrc\utils\tensor_numpy.cpp:84.)
+  cpu = _conversion_method_template(device=torch.device("cpu"))
+2.11.0+cu128 NVIDIA GeForce RTX 3070
+real tensor (18944, 3584)
+round-trip: EXACT  (37171 exceptions, 0.0547%)
+
+B=1  F.linear(cuBLAS bf16):   0.340 ms (399 GB/s)
+  q12 GEMV BK=128 w=1:   0.445 ms  x0.76 vs bf16  ok <-
+  q12 GEMV BK=128 w=2:   0.255 ms  x1.34 vs bf16  ok <-
+  q12 GEMV BK=128 w=4:   0.338 ms  x1.01 vs bf16  ok
+  q12 GEMV BK=128 w=8:   0.618 ms  x0.55 vs bf16  ok
+  q12 GEMV BK=256 w=1:   0.256 ms  x1.33 vs bf16  ok
+  q12 GEMV BK=256 w=2:   0.255 ms  x1.34 vs bf16  ok
+  q12 GEMV BK=256 w=4:   0.261 ms  x1.31 vs bf16  ok
+  q12 GEMV BK=256 w=8:   0.326 ms  x1.05 vs bf16  ok
+  q12 GEMV BK=512 w=1:   0.235 ms  x1.45 vs bf16  ok <-
+  q12 GEMV BK=512 w=2:   0.242 ms  x1.41 vs bf16  ok
+  q12 GEMV BK=512 w=4:   0.259 ms  x1.32 vs bf16  ok
+  q12 GEMV BK=512 w=8:   0.290 ms  x1.17 vs bf16  ok
+B=1 BEST: x1.45 @ BK,warps (512, 1)  (Arc B60 got 1.21-1.31x)
+
+small-batch pocket (B=2..8, BN=4):
+  B=2: best x1.20 @ (512, 1)  (B60: 0.44-0.56x in-engine)
+  B=3: best x1.27 @ (512, 1)  (B60: 0.44-0.56x in-engine)
+  B=4: best x1.19 @ (512, 1)  (B60: 0.44-0.56x in-engine)
+  B=8: best x0.59 @ (512, 1)  (B60: 0.44-0.56x in-engine)
+
+ROG BENCH DONE
