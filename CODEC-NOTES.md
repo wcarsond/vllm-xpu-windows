@@ -101,6 +101,18 @@ chunk band 27, whole-model **r = 0.8125 exactly**. A 28.0 GB bf16 14B packs to 2
 Local bounds also answer the vision worry (wide scale spreads at depth): the chunk tracks the local band, so no
 layer's dynamic range can blow the format.
 
+**Batch map** (`triton-fused-gemm.input.py`): a batch-vectorized GEMM (ref and packed identical in structure,
+all rows EXACT) wins **1.10-1.11x at batch 64-256**. The printed expectation said the win would fade with
+batch; the data said otherwise - this formulation stays weight-traffic-dominant (each W row re-read per
+32-column block), so the byte cut keeps paying. The B=1 rows of the same kernel lose (0.79x) because that
+shape belongs to the tuned GEMV (1.08x): right kernel per shape. A fully compute-bound tl.dot prefill kernel
+should still fade toward parity; unbuilt.
+
+**Vision** (`q13-scan-vision.input.py`: SigLIP-base converted to bf16): 408 tensors, 532 chunks, zero
+fallbacks, zero failures, chunk bands median 21 / p95 25 / max 29, ratio **r = 0.8126** - one ten-thousandth
+off the LLM's 0.8125. Vision towers band and pack exactly like language models; per-chunk bounds absorb any
+depth-wise scale spread. Activation sparsity on real frames (the mostly-empty-belt case) is the open half.
+
 ## Next
 
 - **Fixed-width is the production codec, and it is measured** (`fixed-codec.input.py`): a sign+mantissa byte,
