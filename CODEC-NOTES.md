@@ -73,10 +73,14 @@ card (`pipeline-spill.input.py`, written, not yet measured).
 
 ## Next
 
-- **Fixed-width variants are probably the production codec**: bit-pack the exponent plane to 4 bits (14
-  distinct values), bitmap+pack after RELOM. Decode at elementwise speed (145-593 GB/s) for slightly worse
-  ratio - r=0.75 lossless, ~0.33 lossy - so the overlapped speedup is ~1/r with no state machine, no TDR risk,
-  and trivial fusion. rANS stays as the ratio ceiling (the entropy floor, proven reachable on this card).
+- **Fixed-width is the production codec, and it is measured** (`fixed-codec.input.py`): a sign+mantissa byte,
+  a 4-bit exponent nibble, and a 1-bit high bitmap (48M real-tailed samples span 27 exponents, so the fifth
+  index bit rides its own fixed plane) = 13 bits/wt, r = 0.8125, pure elementwise unpack. Decode **198 GB/s,
+  EXACT**. The spill test rANS lost at 0.44x it **wins at 1.22x, measured, on the fastest link in the box**
+  (25.9 GB/s host->card); the overlap model predicted 1.23. Decode outruns every link, so ~1/r is the win
+  everywhere. The system is an adaptive per-link choice: fixed-width floor (1.22x measured), rANS where the
+  link is slower than its 20.9 (1.43x modeled at r=0.70), RELOM bitmap+pack boost where the layer map allows
+  (~3x). rANS stays as the ratio ceiling (the entropy floor, proven reachable on this card).
 - GPU encode for live card<->card payloads; the end-to-end spill number; per-layer tau wired into the codec.
 
 Honesty notes: the overlap win on the real link is assembled from measured parts (ratio, decode throughput,
