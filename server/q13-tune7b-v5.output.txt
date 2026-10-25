@@ -1,0 +1,61 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 04:03:29.895000 29180 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 04:03:29.896000 29180 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 04:03:29.896000 29180 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+q  (3584x3584)       B=2  F.linear   0.054 ms
+   v5 BN=2 BK=256    0.127 ms  x0.42 vs bf16  ok
+   v5 BN=2 BK=512    0.085 ms  x0.63 vs bf16  ok
+q  (3584x3584)       B=3  F.linear   0.050 ms
+   v5 BN=2 BK=256    0.217 ms  x0.23 vs bf16  ok
+   v5 BN=2 BK=512    0.172 ms  x0.29 vs bf16  ok
+q  (3584x3584)       B=4  F.linear   0.043 ms
+   v5 BN=2 BK=256    0.243 ms  x0.18 vs bf16  ok
+   v5 BN=2 BK=512    0.189 ms  x0.23 vs bf16  ok
+   v5 BN=4 BK=256    0.192 ms  x0.23 vs bf16  ok
+   v5 BN=4 BK=512    0.125 ms  x0.35 vs bf16  ok
+q  (3584x3584)       B=8  F.linear   0.031 ms
+   v5 BN=2 BK=256    0.457 ms  x0.07 vs bf16  ok
+   v5 BN=2 BK=512    0.338 ms  x0.09 vs bf16  ok
+   v5 BN=4 BK=256    0.346 ms  x0.09 vs bf16  ok
+   v5 BN=4 BK=512    0.254 ms  x0.12 vs bf16  ok
+   v5 BN=8 BK=256    0.341 ms  x0.09 vs bf16  ok
+   v5 BN=8 BK=512    0.220 ms  x0.14 vs bf16  ok
+gate (18944x3584)    B=2  F.linear   0.307 ms
+   v5 BN=2 BK=256    0.603 ms  x0.51 vs bf16  ok
+   v5 BN=2 BK=512    0.440 ms  x0.70 vs bf16  ok
+gate (18944x3584)    B=3  F.linear   0.310 ms
+   v5 BN=2 BK=256    1.198 ms  x0.26 vs bf16  ok
+   v5 BN=2 BK=512    0.880 ms  x0.35 vs bf16  ok
+gate (18944x3584)    B=4  F.linear   0.305 ms
+   v5 BN=2 BK=256    1.204 ms  x0.25 vs bf16  ok
+   v5 BN=2 BK=512    0.896 ms  x0.34 vs bf16  ok
+   v5 BN=4 BK=256    0.988 ms  x0.31 vs bf16  ok
+   v5 BN=4 BK=512    0.665 ms  x0.46 vs bf16  ok
+gate (18944x3584)    B=8  F.linear   0.314 ms
+   v5 BN=2 BK=256    2.389 ms  x0.13 vs bf16  ok
+   v5 BN=2 BK=512    1.758 ms  x0.18 vs bf16  ok
+   v5 BN=4 BK=256    1.981 ms  x0.16 vs bf16  ok
+   v5 BN=4 BK=512    1.314 ms  x0.24 vs bf16  ok
+   v5 BN=8 BK=256    1.811 ms  x0.17 vs bf16  ok
+   v5 BN=8 BK=512    1.146 ms  x0.27 vs bf16  ok
+down (3584x18944)    B=2  F.linear   0.312 ms
+   v5 BN=2 BK=256    0.603 ms  x0.52 vs bf16  ok
+   v5 BN=2 BK=512    0.487 ms  x0.64 vs bf16  ok
+down (3584x18944)    B=3  F.linear   0.327 ms
+   v5 BN=2 BK=256    1.149 ms  x0.28 vs bf16  ok
+   v5 BN=2 BK=512    0.969 ms  x0.34 vs bf16  ok
+down (3584x18944)    B=4  F.linear   0.320 ms
+   v5 BN=2 BK=256    1.165 ms  x0.28 vs bf16  ok
+   v5 BN=2 BK=512    0.998 ms  x0.32 vs bf16  ok
+   v5 BN=4 BK=256    1.330 ms  x0.24 vs bf16  ok
+   v5 BN=4 BK=512    0.821 ms  x0.39 vs bf16  ok
+down (3584x18944)    B=8  F.linear   0.320 ms
+   v5 BN=2 BK=256    2.271 ms  x0.14 vs bf16  ok
+   v5 BN=2 BK=512    1.865 ms  x0.17 vs bf16  ok
+   v5 BN=4 BK=256    2.708 ms  x0.12 vs bf16  ok
+   v5 BN=4 BK=512    1.600 ms  x0.20 vs bf16  ok
+   v5 BN=8 BK=256    2.423 ms  x0.13 vs bf16  ok
+   v5 BN=8 BK=512    1.401 ms  x0.23 vs bf16  ok
+V5 TUNE DONE

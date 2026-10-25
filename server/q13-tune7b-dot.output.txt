@@ -1,0 +1,190 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 04:05:34.656000 23020 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 04:05:34.656000 23020 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 04:05:34.656000 23020 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+q  (3584x3584)       B=  2  F.linear   0.045 ms
+   dot BM=16 BK=32 BN=16 w=4    0.144 ms  x0.31 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    0.268 ms  x0.17 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.137 ms  x0.33 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    0.253 ms  x0.18 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    0.398 ms  x0.11 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    0.303 ms  x0.15 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.178 ms  x0.25 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    0.307 ms  x0.15 vs bf16  ok
+q  (3584x3584)       B=  3  F.linear   0.050 ms
+   dot BM=16 BK=32 BN=16 w=4    0.126 ms  x0.40 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    0.286 ms  x0.17 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.123 ms  x0.41 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    0.263 ms  x0.19 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    0.398 ms  x0.13 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    0.294 ms  x0.17 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.177 ms  x0.28 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    0.301 ms  x0.17 vs bf16  ok
+q  (3584x3584)       B=  8  F.linear   0.063 ms
+   dot BM=16 BK=32 BN=16 w=4    0.146 ms  x0.43 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    0.300 ms  x0.21 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.133 ms  x0.47 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    0.286 ms  x0.22 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    0.392 ms  x0.16 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    0.303 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.159 ms  x0.39 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    0.275 ms  x0.23 vs bf16  ok
+q  (3584x3584)       B= 64  F.linear   0.068 ms
+   dot BM=16 BK=32 BN=16 w=4    0.463 ms  x0.15 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.011 ms  x0.07 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=4    0.756 ms  x0.09 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=8    0.565 ms  x0.12 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.487 ms  x0.14 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    0.850 ms  x0.08 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=4    0.438 ms  x0.16 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=8    0.581 ms  x0.12 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    1.242 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.113 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=4    0.317 ms  x0.22 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=8    0.326 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.500 ms  x0.14 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.077 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=4    0.328 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=8    0.279 ms  x0.24 vs bf16  ok
+q  (3584x3584)       B=256  F.linear   0.113 ms
+   dot BM=16 BK=32 BN=16 w=4    1.788 ms  x0.06 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    3.564 ms  x0.03 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=4    2.196 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=8    2.131 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    1.850 ms  x0.06 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    3.138 ms  x0.04 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=4    1.605 ms  x0.07 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=8    2.356 ms  x0.05 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    3.860 ms  x0.03 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    4.288 ms  x0.03 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=4    1.049 ms  x0.11 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=8    1.045 ms  x0.11 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    1.690 ms  x0.07 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    4.191 ms  x0.03 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=4    1.028 ms  x0.11 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=8    0.957 ms  x0.12 vs bf16  ok
+gate (18944x3584)    B=  2  F.linear   0.284 ms
+   dot BM=16 BK=32 BN=16 w=4    0.602 ms  x0.47 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.057 ms  x0.27 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.639 ms  x0.44 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    1.070 ms  x0.27 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    1.404 ms  x0.20 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.516 ms  x0.19 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.645 ms  x0.44 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.477 ms  x0.19 vs bf16  ok
+gate (18944x3584)    B=  3  F.linear   0.298 ms
+   dot BM=16 BK=32 BN=16 w=4    0.608 ms  x0.49 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.054 ms  x0.28 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.637 ms  x0.47 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    1.078 ms  x0.28 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    1.386 ms  x0.22 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.515 ms  x0.20 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.645 ms  x0.46 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.505 ms  x0.20 vs bf16  ok
+gate (18944x3584)    B=  8  F.linear   0.288 ms
+   dot BM=16 BK=32 BN=16 w=4    0.605 ms  x0.48 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.118 ms  x0.26 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.640 ms  x0.45 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    1.161 ms  x0.25 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    1.381 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.506 ms  x0.19 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    0.645 ms  x0.45 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.480 ms  x0.19 vs bf16  ok
+gate (18944x3584)    B= 64  F.linear   0.345 ms
+   dot BM=16 BK=32 BN=16 w=4    2.261 ms  x0.15 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    4.478 ms  x0.08 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=4    2.959 ms  x0.12 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=8    2.818 ms  x0.12 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    2.392 ms  x0.14 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    4.405 ms  x0.08 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=4    2.183 ms  x0.16 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=8    3.115 ms  x0.11 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    5.363 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    5.763 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=4    1.528 ms  x0.23 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=8    1.391 ms  x0.25 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    2.562 ms  x0.13 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    5.671 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=4    1.665 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=8    1.270 ms  x0.27 vs bf16  ok
+gate (18944x3584)    B=256  F.linear   0.460 ms
+   dot BM=16 BK=32 BN=16 w=4    8.896 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8   17.261 ms  x0.03 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=4   11.346 ms  x0.04 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=8   11.215 ms  x0.04 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    9.438 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8   16.644 ms  x0.03 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=4    8.551 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=8   12.519 ms  x0.04 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4   20.944 ms  x0.02 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8   23.004 ms  x0.02 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=4    5.664 ms  x0.08 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=8    5.072 ms  x0.09 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    9.448 ms  x0.05 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8   22.510 ms  x0.02 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=4    6.079 ms  x0.08 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=8    4.776 ms  x0.10 vs bf16  ok
+down (3584x18944)    B=  2  F.linear   0.314 ms
+   dot BM=16 BK=32 BN=16 w=4    0.647 ms  x0.49 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.445 ms  x0.22 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.633 ms  x0.50 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    1.519 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    2.158 ms  x0.15 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.713 ms  x0.18 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    1.420 ms  x0.22 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.529 ms  x0.21 vs bf16  ok
+down (3584x18944)    B=  3  F.linear   0.310 ms
+   dot BM=16 BK=32 BN=16 w=4    0.667 ms  x0.46 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.479 ms  x0.21 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.633 ms  x0.49 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    1.561 ms  x0.20 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    2.154 ms  x0.14 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.731 ms  x0.18 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    1.392 ms  x0.22 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.505 ms  x0.21 vs bf16  ok
+down (3584x18944)    B=  8  F.linear   0.334 ms
+   dot BM=16 BK=32 BN=16 w=4    0.660 ms  x0.51 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    1.618 ms  x0.21 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    0.663 ms  x0.50 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    1.571 ms  x0.21 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    2.127 ms  x0.16 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    1.703 ms  x0.20 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    1.429 ms  x0.23 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    1.483 ms  x0.22 vs bf16  ok
+down (3584x18944)    B= 64  F.linear   0.348 ms
+   dot BM=16 BK=32 BN=16 w=4    2.505 ms  x0.14 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8    4.861 ms  x0.07 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=4    4.167 ms  x0.08 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=8    3.063 ms  x0.11 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    2.589 ms  x0.13 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8    5.058 ms  x0.07 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=4    3.369 ms  x0.10 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=8    3.409 ms  x0.10 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4    6.870 ms  x0.05 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8    6.262 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=4    1.884 ms  x0.18 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=8    1.815 ms  x0.19 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4    4.345 ms  x0.08 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8    5.799 ms  x0.06 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=4    1.799 ms  x0.19 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=8    1.499 ms  x0.23 vs bf16  ok
+down (3584x18944)    B=256  F.linear   0.482 ms
+   dot BM=16 BK=32 BN=16 w=4    9.536 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=32 BN=16 w=8   17.711 ms  x0.03 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=4   12.382 ms  x0.04 vs bf16  ok
+   dot BM=16 BK=32 BN=32 w=8   11.717 ms  x0.04 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=4    9.841 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=64 BN=16 w=8   19.510 ms  x0.02 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=4    9.947 ms  x0.05 vs bf16  ok
+   dot BM=16 BK=64 BN=32 w=8   13.557 ms  x0.04 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=4   21.334 ms  x0.02 vs bf16  ok
+   dot BM=32 BK=32 BN=16 w=8   24.543 ms  x0.02 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=4    5.974 ms  x0.08 vs bf16  ok
+   dot BM=32 BK=32 BN=32 w=8    5.410 ms  x0.09 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=4   13.290 ms  x0.04 vs bf16  ok
+   dot BM=32 BK=64 BN=16 w=8   22.590 ms  x0.02 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=4    5.864 ms  x0.08 vs bf16  ok
+   dot BM=32 BK=64 BN=32 w=8    5.056 ms  x0.10 vs bf16  ok
+DOT TUNE DONE

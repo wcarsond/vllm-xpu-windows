@@ -1,0 +1,70 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 04:09:42.652000 19060 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 04:09:42.652000 19060 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 04:09:42.652000 19060 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+q  (3584x3584)       B=  2  F.linear   0.041 ms
+q  (3584x3584)       B=  3  F.linear   0.044 ms
+q  (3584x3584)       B=  8  F.linear   0.062 ms
+   v2f BN= 8 BK=128    0.442 ms (+prep 0.021)  x0.13 vs bf16  ok
+   v2f BN= 8 BK=256    0.375 ms (+prep 0.020)  x0.16 vs bf16  ok
+   v2f BN=16 BK=128    0.348 ms (+prep 0.024)  x0.17 vs bf16  ok
+   v2f BN=16 BK=256    0.332 ms (+prep 0.020)  x0.17 vs bf16  ok
+q  (3584x3584)       B= 64  F.linear   0.062 ms
+   v2f BN= 8 BK=128    2.822 ms (+prep 0.021)  x0.02 vs bf16  ok
+   v2f BN= 8 BK=256    2.147 ms (+prep 0.021)  x0.03 vs bf16  ok
+   v2f BN=16 BK=128    1.365 ms (+prep 0.024)  x0.04 vs bf16  ok
+   v2f BN=16 BK=256    1.499 ms (+prep 0.021)  x0.04 vs bf16  ok
+   v2f BN=32 BK=128    1.054 ms (+prep 0.020)  x0.06 vs bf16  ok
+   v2f BN=32 BK=256    1.648 ms (+prep 0.025)  x0.04 vs bf16  ok
+q  (3584x3584)       B=256  F.linear   0.113 ms
+   v2f BN= 8 BK=128   11.814 ms (+prep 0.000)  x0.01 vs bf16  ok
+   v2f BN= 8 BK=256    9.254 ms (+prep 0.020)  x0.01 vs bf16  ok
+   v2f BN=16 BK=128    5.567 ms (+prep 0.024)  x0.02 vs bf16  ok
+   v2f BN=16 BK=256    6.159 ms (+prep 0.023)  x0.02 vs bf16  ok
+   v2f BN=32 BK=128    4.629 ms (+prep 0.031)  x0.02 vs bf16  ok
+   v2f BN=32 BK=256    7.169 ms (+prep 0.043)  x0.02 vs bf16  ok
+gate (18944x3584)    B=  2  F.linear   0.309 ms
+gate (18944x3584)    B=  3  F.linear   0.299 ms
+gate (18944x3584)    B=  8  F.linear   0.321 ms
+   v2f BN= 8 BK=128    2.341 ms (+prep 0.015)  x0.14 vs bf16  ok
+   v2f BN= 8 BK=256    1.846 ms (+prep 0.021)  x0.17 vs bf16  ok
+   v2f BN=16 BK=128    1.803 ms (+prep 0.021)  x0.18 vs bf16  ok
+   v2f BN=16 BK=256    1.832 ms (+prep 0.042)  x0.17 vs bf16  ok
+gate (18944x3584)    B= 64  F.linear   0.336 ms
+   v2f BN= 8 BK=128   15.673 ms (+prep 0.023)  x0.02 vs bf16  ok
+   v2f BN= 8 BK=256   12.706 ms (+prep 0.020)  x0.03 vs bf16  ok
+   v2f BN=16 BK=128    7.477 ms (+prep 0.021)  x0.04 vs bf16  ok
+   v2f BN=16 BK=256    8.581 ms (+prep 0.021)  x0.04 vs bf16  ok
+   v2f BN=32 BK=128    6.075 ms (+prep 0.032)  x0.06 vs bf16  ok
+   v2f BN=32 BK=256    9.309 ms (+prep 0.010)  x0.04 vs bf16  ok
+gate (18944x3584)    B=256  F.linear   0.435 ms
+   v2f BN= 8 BK=128   64.212 ms (+prep 0.021)  x0.01 vs bf16  ok
+   v2f BN= 8 BK=256   51.299 ms (+prep 0.017)  x0.01 vs bf16  ok
+   v2f BN=16 BK=128   30.256 ms (+prep 0.021)  x0.01 vs bf16  ok
+   v2f BN=16 BK=256   34.596 ms (+prep 0.013)  x0.01 vs bf16  ok
+   v2f BN=32 BK=128   25.131 ms (+prep 0.021)  x0.02 vs bf16  ok
+   v2f BN=32 BK=256   39.204 ms (+prep 0.063)  x0.01 vs bf16  ok
+down (3584x18944)    B=  2  F.linear   0.339 ms
+down (3584x18944)    B=  3  F.linear   0.324 ms
+down (3584x18944)    B=  8  F.linear   0.315 ms
+   v2f BN= 8 BK=128    3.544 ms (+prep 0.067)  x0.09 vs bf16  ok
+   v2f BN= 8 BK=256    1.969 ms (+prep 0.023)  x0.16 vs bf16  ok
+   v2f BN=16 BK=128    2.090 ms (+prep 0.055)  x0.15 vs bf16  ok
+   v2f BN=16 BK=256    1.953 ms (+prep 0.040)  x0.16 vs bf16  ok
+down (3584x18944)    B= 64  F.linear   0.356 ms
+   v2f BN= 8 BK=128   16.829 ms (+prep 0.050)  x0.02 vs bf16  ok
+   v2f BN= 8 BK=256   12.039 ms (+prep 0.084)  x0.03 vs bf16  ok
+   v2f BN=16 BK=128    8.377 ms (+prep 0.020)  x0.04 vs bf16  ok
+   v2f BN=16 BK=256    9.180 ms (+prep 0.020)  x0.04 vs bf16  ok
+   v2f BN=32 BK=128    6.376 ms (+prep 0.044)  x0.06 vs bf16  ok
+   v2f BN=32 BK=256   10.735 ms (+prep 0.042)  x0.03 vs bf16  ok
+down (3584x18944)    B=256  F.linear   0.489 ms
+   v2f BN= 8 BK=128   69.909 ms (+prep 0.211)  x0.01 vs bf16  ok
+   v2f BN= 8 BK=256   54.293 ms (+prep 0.206)  x0.01 vs bf16  ok
+   v2f BN=16 BK=128   33.926 ms (+prep 0.214)  x0.01 vs bf16  ok
+   v2f BN=16 BK=256   36.740 ms (+prep 0.211)  x0.01 vs bf16  ok
+   v2f BN=32 BK=128   27.221 ms (+prep 0.188)  x0.02 vs bf16  ok
+   v2f BN=32 BK=256   41.830 ms (+prep 0.213)  x0.01 vs bf16  ok
+V2FORM TUNE DONE

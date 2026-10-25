@@ -1,0 +1,74 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 04:01:22.126000 21820 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 04:01:22.129000 21820 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 04:01:22.129000 21820 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+loaded q  (3584x3584)
+loaded gate (18944x3584)
+loaded down (3584x18944)
+
+== phase 1: GEMV B=1, BK x warps sweep (ms, lower = better) ==
+q  (3584x3584)       F.linear   0.052 ms (493 GB/s bf16)
+   BK=128 w=2    0.061 ms  x0.85 vs bf16  ok <-
+   BK=128 w=4    0.089 ms  x0.58 vs bf16  ok
+   BK=128 w=8    0.198 ms  x0.26 vs bf16  ok
+   BK=256 w=2    0.062 ms  x0.84 vs bf16  ok
+   BK=256 w=4    0.062 ms  x0.84 vs bf16  ok
+   BK=256 w=8    0.120 ms  x0.44 vs bf16  ok
+   BK=512 w=2    0.062 ms  x0.85 vs bf16  ok
+   BK=512 w=4    0.061 ms  x0.86 vs bf16  ok <-
+   BK=512 w=8    0.073 ms  x0.71 vs bf16  ok
+   BEST (512, 4)  x0.86
+gate (18944x3584)    F.linear   0.310 ms (438 GB/s bf16)
+   BK=128 w=2    0.361 ms  x0.86 vs bf16  ok <-
+   BK=128 w=4    0.481 ms  x0.65 vs bf16  ok
+   BK=128 w=8    0.956 ms  x0.32 vs bf16  ok
+   BK=256 w=2    0.311 ms  x1.00 vs bf16  ok <-
+   BK=256 w=4    0.385 ms  x0.80 vs bf16  ok
+   BK=256 w=8    0.565 ms  x0.55 vs bf16  ok
+   BK=512 w=2    0.281 ms  x1.10 vs bf16  ok <-
+   BK=512 w=4    0.320 ms  x0.97 vs bf16  ok
+   BK=512 w=8    0.431 ms  x0.72 vs bf16  ok
+   BEST (512, 2)  x1.10
+down (3584x18944)    F.linear   0.320 ms (424 GB/s bf16)
+   BK=128 w=2    0.380 ms  x0.84 vs bf16  ok <-
+   BK=128 w=4    0.526 ms  x0.61 vs bf16  ok
+   BK=128 w=8    0.983 ms  x0.33 vs bf16  ok
+   BK=256 w=2    0.317 ms  x1.01 vs bf16  ok <-
+   BK=256 w=4    0.402 ms  x0.80 vs bf16  ok
+   BK=256 w=8    0.723 ms  x0.44 vs bf16  ok
+   BK=512 w=2    0.319 ms  x1.00 vs bf16  ok
+   BK=512 w=4    0.312 ms  x1.03 vs bf16  ok <-
+   BK=512 w=8    0.463 ms  x0.69 vs bf16  ok
+   BEST (512, 4)  x1.03
+
+== phase 2: GEMM B=3, v3 (BK,BN strided) vs v4 (BN,BK contig) ==
+q  (3584x3584)       F.linear B=3   0.053 ms
+   v3 BN=4 BK=128    0.266 ms  x0.20 vs bf16  ok
+   v3 BN=4 BK=256    0.192 ms  x0.28 vs bf16  ok
+   v3 BN=8 BK=128    0.309 ms  x0.17 vs bf16  ok
+   v3 BN=8 BK=256    0.272 ms  x0.20 vs bf16  ok
+   v4 BN=4 BK=128    0.242 ms  x0.22 vs bf16  ok
+   v4 BN=4 BK=256    0.188 ms  x0.28 vs bf16  ok
+   v4 BN=8 BK=128    0.303 ms  x0.18 vs bf16  ok
+   v4 BN=8 BK=256    0.283 ms  x0.19 vs bf16  ok
+gate (18944x3584)    F.linear B=3   0.303 ms
+   v3 BN=4 BK=128    1.321 ms  x0.23 vs bf16  ok
+   v3 BN=4 BK=256    0.938 ms  x0.32 vs bf16  ok
+   v3 BN=8 BK=128    1.517 ms  x0.20 vs bf16  ok
+   v3 BN=8 BK=256    1.377 ms  x0.22 vs bf16  ok
+   v4 BN=4 BK=128    1.333 ms  x0.23 vs bf16  ok
+   v4 BN=4 BK=256    0.947 ms  x0.32 vs bf16  ok
+   v4 BN=8 BK=128    1.535 ms  x0.20 vs bf16  ok
+   v4 BN=8 BK=256    1.365 ms  x0.22 vs bf16  ok
+down (3584x18944)    F.linear B=3   0.310 ms
+   v3 BN=4 BK=128    1.310 ms  x0.24 vs bf16  ok
+   v3 BN=4 BK=256    0.829 ms  x0.37 vs bf16  ok
+   v3 BN=8 BK=128    1.382 ms  x0.22 vs bf16  ok
+   v3 BN=8 BK=256    1.058 ms  x0.29 vs bf16  ok
+   v4 BN=4 BK=128    1.312 ms  x0.24 vs bf16  ok
+   v4 BN=4 BK=256    0.823 ms  x0.38 vs bf16  ok
+   v4 BN=8 BK=128    1.413 ms  x0.22 vs bf16  ok
+   v4 BN=8 BK=256    1.052 ms  x0.29 vs bf16  ok
+TUNE DONE

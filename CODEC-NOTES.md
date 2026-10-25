@@ -162,3 +162,60 @@ experts route through FusedMoE and are not yet covered (Q13MoEMethod off the exp
 Honesty notes: the overlap win on the real link is assembled from measured parts (ratio, decode throughput,
 link bandwidth, the 1.85x overlap), not yet measured end to end; activations came from one short prompt set;
 rANS throughput is the tiled-streams number.
+
+## Lap 0, next season (2026-10-25): the fused bug was one word
+
+The in-engine gibberish that closed last season was never the kernels. The
+forensic chain, one variable at a time:
+
+1. **Check mode** (`VLLM_Q13_CHECK=1` in q13.py): run fused AND the unpack
+   reference on every apply, log per-(layer, M, K, B) error, return the
+   reference. Result: every shape within one bf16 output ulp (4e-3) -
+   merged QKV, bias, B=8192 profile pass, all of it. The math was fine.
+2. **Sync mode** (`VLLM_Q13_SYNC=1`): device-synchronize after every kernel.
+   Still gibberish -> not a stream race (triton-xpu launches on torch's
+   current stream, driver.py:725).
+3. Every-call compare + B=1 in-engine: still zero divergence. The only thing
+   left that differed was what fused RETURNED vs what check returned.
+
+And there it was: `y.reshape(M, Bp)[:, :B].t()` - a non-contiguous view,
+stride (1, Bp). silu_and_mul and friends read raw pointers assuming
+row-major. QKV survived (bias add materializes a copy); every no-bias layer
+poisoned the stream. One `.contiguous()` and the model spoke English again.
+Lesson for the notebook: an instrument that returns the reference can never
+see a layout bug - it validates values, consumers validate strides.
+
+Second find: the "296 tok/s" we had next to the broken run was the bf16
+number. The unpack path was never fast - it rebuilds every weight tensor
+(~10 torch passes) per step: 24.6 tok/s on the 0.5B where bf16 does 317.
+The default was the worst mode we had. Corrected.
+
+The speed rebuild (v3 + small-batch kernel), all measured on real 7B tensors:
+- v3: bf16 x consumed in native (B,K) row-major, bf16 y written (B,M)
+  row-major by the kernel, B runtime (no per-B recompile, no pad/transpose/
+  convert copies - v2's apply burned ~6 extra XPU launches per linear).
+- GEMV BK sweep: BK=512/w2 hits 1.10x (gate) / 1.03x (down) vs F.linear;
+  BK=128 left ~20% on the table. Wired as largest-BK-dividing-K.
+- Small-batch GEMM: five formulations raced. Wide (BK,BN) tiles 0.2-0.38x
+  (issue-bound: the ~12 int-op/element unpack + per-column fma/tl.sum all
+  fight for the same vector lanes); tl.dot/XMX 0.03-0.5x (feeding XMX from
+  in-register unpacked tiles costs more than the reduce saves); v2's
+  column-major-x form 0.01-0.18x on 7B shapes AND it re-reads W per column
+  block - the old "1.10x at B=64-256" from race D does not survive 7B
+  shapes, retired. Winner: GEMV-shaped kernel, static loop over 4 columns,
+  scalar tl.where-fold - "v5", wired for B=2..31.
+
+Scoreboard (greedy text identical to bf16 everywhere):
+| model | mode | B=1 | B=3 | KV cache |
+|---|---|---|---|---|
+| 0.5B | bf16 | 107.3 | 317 | - |
+| 0.5B | q13 fused | **115.6 (1.08x)** | **313 (0.99x)** | - |
+| 7B | bf16 | 30.0 | 89.6 | 5.19 GiB |
+| 7B | q13 fused | **29.5 (0.98x)** | 39.4 (0.44x) | **7.26 GiB (+40%)** |
+
+Fused is now the default (pushed public, 7b95f9508c); VLLM_Q13_FUSED=0 keeps
+the bit-exact reference path. The open pocket: 7B batched decode 0.44x -
+physics says one batch column rides free under the weight read and more
+don't, on this unpack. Candidates for next stint: lighter unpack (fewer int
+ops), subgroup tricks, or calling the pocket what it is and routing q13 to
+single-stream presets.

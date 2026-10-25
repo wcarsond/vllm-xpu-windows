@@ -1,9 +1,18 @@
-run 2026-10-25 03:17:35  model C:\Users\claude\models-hf\Qwen2.5-0.5B-Instruct
-[bf16 #1] engine up in 12.8 s
-[bf16 #2 (control)] engine up in 12.3 s
-[q13] engine up in 13.5 s
+run 2026-10-25 03:33:13  model C:\Users\claude\models-hf\Qwen2.5-0.5B-Instruct
+[bf16 #1] engine up in 12.9 s
+[bf16 #1] 144 tokens in 0.51 s = 281.8 tok/s
+[bf16 #2 (control)] engine up in 12.6 s
+[bf16 #2 (control)] 144 tokens in 0.49 s = 296.0 tok/s
+[q13] engine up in 20.6 s
+[q13] 144 tokens in 4.87 s = 29.5 tok/s
 CONTROL bf16-vs-bf16 identical: True  (if False, token identity is an invalid test on this stack)
-prompt 0: bf16-vs-q13 identical: True
-prompt 1: bf16-vs-q13 identical: True
-prompt 2: bf16-vs-q13 identical: True
-RESULT: GREEDY-IDENTICAL
+prompt 0: bf16-vs-q13 identical: False
+   bf16: '1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19'
+   q13 : '\u5636 fois =>$\u6e05\u7b97\u960f\u5730\u8bf4\u661f\u9047\u5230\u4e86er--- \u706b\u70ac\u6d6a star\u52bf Brushes\u907f\u5f00 starmond.cn\u5f62\u95ed\u67afHostExcepti'
+prompt 1: bf16-vs-q13 identical: False
+   bf16: 'if n <= 1:          return n      else:          return (fibonacci(n-1'
+   q13 : 'classes_IE\ufffd\ufffdiless>List:CGRectti\u011fi\u8ba9\u81ea\u5df1iran\u022fCOPE\u220ersaCOPE\u59bb\u2243.joda ontvang\u2243\u0430'
+prompt 2: bf16-vs-q13 identical: False
+   bf16: 'the warehouse. The conveyor belt was moving at a constant speed of 1.5'
+   q13 : '\u661f\u7ea7\u9152\u5e97heldellesabol@testable  \t \xe9nyippineslsru\u767d\u9a6c\xe9ny\ubc0creon nouve\u8155 qualit\xe0i'
+RESULT: **Q13 BROKEN - real divergence**

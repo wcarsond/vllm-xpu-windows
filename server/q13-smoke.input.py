@@ -33,9 +33,14 @@ if __name__ == "__main__":
         llm = LLM(model=MODEL, quantization=quant, dtype="bfloat16", max_model_len=2048,
                   gpu_memory_utilization=0.5, enforce_eager=True)
         log(f"[{tag}] engine up in {time.time()-t0:.1f} s")
+        llm.generate(PROMPTS[:1], SamplingParams(temperature=0.0, max_tokens=8))  # warm
+        t1 = time.time()
         outs = llm.generate(PROMPTS, SP)
+        dt = time.time() - t1
         toks = [list(o.outputs[0].token_ids) for o in outs]
         texts = [o.outputs[0].text.strip().replace("\n", " ")[:70] for o in outs]
+        ntok = sum(len(t) for t in toks)
+        log(f"[{tag}] {ntok} tokens in {dt:.2f} s = {ntok/dt:.1f} tok/s")
         del llm
         gc.collect(); torch.xpu.empty_cache()
         return toks, texts
