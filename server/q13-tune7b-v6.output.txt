@@ -1,0 +1,349 @@
+C:\Users\claude\scripts\vllm-xpu-windows\src\vllm\vllm\__init__.py:7: RuntimeWarning: Failed to read commit hash:
+No module named 'vllm._version'
+  from .version import __version__, __version_tuple__  # isort:skip
+W1025 09:52:32.901000 10332 Lib\site-packages\torch\_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1025 09:52:32.901000 10332 Lib\site-packages\torch\_library\opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1025 09:52:32.901000 10332 Lib\site-packages\torch\_library\opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+q  (3584x3584)       GEMV B=1 (BK=512):   0.057 ms
+q  (3584x3584)       B= 2  F.linear   0.053 ms
+   v6 BN= 2 BK=128 w=1    0.114 ms  x0.47 vs bf16  (x0.50 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    0.155 ms  x0.34 vs bf16  (x0.37 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    0.241 ms  x0.22 vs bf16  (x0.24 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    0.180 ms  x0.30 vs bf16  (x0.32 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    0.167 ms  x0.32 vs bf16  (x0.34 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    0.220 ms  x0.24 vs bf16  (x0.26 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    0.163 ms  x0.33 vs bf16  (x0.35 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    0.187 ms  x0.28 vs bf16  (x0.31 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    0.194 ms  x0.27 vs bf16  (x0.30 vs own GEMV)  ok
+q  (3584x3584)       B= 3  F.linear   0.052 ms
+   v6 BN= 2 BK=128 w=1    0.220 ms  x0.24 vs bf16  (x0.26 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    0.256 ms  x0.20 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    0.504 ms  x0.10 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    0.345 ms  x0.15 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    0.294 ms  x0.18 vs bf16  (x0.19 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    0.400 ms  x0.13 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    0.295 ms  x0.18 vs bf16  (x0.19 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    0.335 ms  x0.16 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    0.378 ms  x0.14 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.136 ms  x0.38 vs bf16  (x0.42 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    0.262 ms  x0.20 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    0.251 ms  x0.21 vs bf16  (x0.23 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.182 ms  x0.28 vs bf16  (x0.31 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    0.206 ms  x0.25 vs bf16  (x0.28 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    0.225 ms  x0.23 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    0.229 ms  x0.23 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.165 ms  x0.31 vs bf16  (x0.35 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    0.322 ms  x0.16 vs bf16  (x0.18 vs own GEMV)  ok
+q  (3584x3584)       B= 4  F.linear   0.066 ms
+   v6 BN= 2 BK=128 w=1    0.205 ms  x0.32 vs bf16  (x0.28 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    0.278 ms  x0.24 vs bf16  (x0.21 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    0.485 ms  x0.14 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    0.347 ms  x0.19 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    0.313 ms  x0.21 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    0.390 ms  x0.17 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    0.309 ms  x0.21 vs bf16  (x0.19 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    0.334 ms  x0.20 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    0.386 ms  x0.17 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.136 ms  x0.48 vs bf16  (x0.42 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    0.241 ms  x0.27 vs bf16  (x0.24 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    0.260 ms  x0.25 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.174 ms  x0.38 vs bf16  (x0.33 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    0.192 ms  x0.34 vs bf16  (x0.30 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    0.213 ms  x0.31 vs bf16  (x0.27 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    0.215 ms  x0.31 vs bf16  (x0.27 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.170 ms  x0.39 vs bf16  (x0.34 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    0.313 ms  x0.21 vs bf16  (x0.18 vs own GEMV)  ok
+q  (3584x3584)       B= 8  F.linear   0.041 ms
+   v6 BN= 2 BK=128 w=1    0.407 ms  x0.10 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    0.536 ms  x0.08 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    0.976 ms  x0.04 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    0.670 ms  x0.06 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    0.557 ms  x0.07 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    0.797 ms  x0.05 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    0.589 ms  x0.07 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    0.654 ms  x0.06 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    0.757 ms  x0.05 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.255 ms  x0.16 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    0.512 ms  x0.08 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    0.496 ms  x0.08 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.333 ms  x0.12 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    0.389 ms  x0.11 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    0.438 ms  x0.09 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    0.430 ms  x0.09 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.328 ms  x0.12 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    0.616 ms  x0.07 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=1    0.210 ms  x0.19 vs bf16  (x0.27 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=2    0.333 ms  x0.12 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=4    0.511 ms  x0.08 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=1    0.226 ms  x0.18 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=2    0.315 ms  x0.13 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=4    0.379 ms  x0.11 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=1    0.464 ms  x0.09 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=2    0.279 ms  x0.15 vs bf16  (x0.21 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=4    0.497 ms  x0.08 vs bf16  (x0.12 vs own GEMV)  ok
+q  (3584x3584)       B=16  F.linear   0.042 ms
+   v6 BN= 2 BK=128 w=1    0.797 ms  x0.05 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    1.047 ms  x0.04 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    1.957 ms  x0.02 vs bf16  (x0.03 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    1.315 ms  x0.03 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    1.115 ms  x0.04 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    1.576 ms  x0.03 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    1.153 ms  x0.04 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    1.309 ms  x0.03 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    1.504 ms  x0.03 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.472 ms  x0.09 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    1.031 ms  x0.04 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    1.009 ms  x0.04 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.660 ms  x0.06 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    0.740 ms  x0.06 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    0.883 ms  x0.05 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    0.720 ms  x0.06 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.646 ms  x0.06 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    1.242 ms  x0.03 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=1    0.378 ms  x0.11 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=2    0.612 ms  x0.07 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=4    1.003 ms  x0.04 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=1    0.429 ms  x0.10 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=2    0.618 ms  x0.07 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=4    0.746 ms  x0.06 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=1    0.963 ms  x0.04 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=2    0.534 ms  x0.08 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=4    1.008 ms  x0.04 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=1    0.410 ms  x0.10 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=2    0.449 ms  x0.09 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=4    0.633 ms  x0.07 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=1    0.521 ms  x0.08 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=2    0.568 ms  x0.07 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=4    0.572 ms  x0.07 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=1    2.728 ms  x0.02 vs bf16  (x0.02 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=2    0.592 ms  x0.07 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=4    0.842 ms  x0.05 vs bf16  (x0.07 vs own GEMV)  ok
+gate (18944x3584)    GEMV B=1 (BK=512):   0.272 ms
+gate (18944x3584)    B= 2  F.linear   0.305 ms
+   v6 BN= 2 BK=128 w=1    0.553 ms  x0.55 vs bf16  (x0.49 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    0.746 ms  x0.41 vs bf16  (x0.37 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    1.317 ms  x0.23 vs bf16  (x0.21 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    0.994 ms  x0.31 vs bf16  (x0.27 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    0.846 ms  x0.36 vs bf16  (x0.32 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    1.137 ms  x0.27 vs bf16  (x0.24 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    0.861 ms  x0.35 vs bf16  (x0.32 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    1.031 ms  x0.30 vs bf16  (x0.26 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    1.074 ms  x0.28 vs bf16  (x0.25 vs own GEMV)  ok
+gate (18944x3584)    B= 3  F.linear   0.295 ms
+   v6 BN= 2 BK=128 w=1    1.079 ms  x0.27 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    1.477 ms  x0.20 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    2.662 ms  x0.11 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    1.940 ms  x0.15 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    1.671 ms  x0.18 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    2.257 ms  x0.13 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    1.676 ms  x0.18 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    2.046 ms  x0.14 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    2.102 ms  x0.14 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.653 ms  x0.45 vs bf16  (x0.42 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    1.334 ms  x0.22 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    1.345 ms  x0.22 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.928 ms  x0.32 vs bf16  (x0.29 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    1.037 ms  x0.28 vs bf16  (x0.26 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    1.218 ms  x0.24 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    1.096 ms  x0.27 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.974 ms  x0.30 vs bf16  (x0.28 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    1.660 ms  x0.18 vs bf16  (x0.16 vs own GEMV)  ok
+gate (18944x3584)    B= 4  F.linear   0.294 ms
+   v6 BN= 2 BK=128 w=1    1.109 ms  x0.27 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    1.458 ms  x0.20 vs bf16  (x0.19 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    2.677 ms  x0.11 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    1.979 ms  x0.15 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    1.661 ms  x0.18 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    2.263 ms  x0.13 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    1.697 ms  x0.17 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    2.029 ms  x0.15 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    2.107 ms  x0.14 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.657 ms  x0.45 vs bf16  (x0.41 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    1.329 ms  x0.22 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    1.352 ms  x0.22 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.954 ms  x0.31 vs bf16  (x0.29 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    1.037 ms  x0.28 vs bf16  (x0.26 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    1.206 ms  x0.24 vs bf16  (x0.23 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    1.157 ms  x0.25 vs bf16  (x0.24 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.960 ms  x0.31 vs bf16  (x0.28 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    1.676 ms  x0.18 vs bf16  (x0.16 vs own GEMV)  ok
+gate (18944x3584)    B= 8  F.linear   0.302 ms
+   v6 BN= 2 BK=128 w=1    2.157 ms  x0.14 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    2.928 ms  x0.10 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    5.337 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    3.912 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    3.333 ms  x0.09 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    4.503 ms  x0.07 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    3.353 ms  x0.09 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    4.066 ms  x0.07 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    4.225 ms  x0.07 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    1.314 ms  x0.23 vs bf16  (x0.21 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    2.626 ms  x0.12 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    2.707 ms  x0.11 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    1.919 ms  x0.16 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    2.043 ms  x0.15 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    2.418 ms  x0.13 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    2.276 ms  x0.13 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    1.920 ms  x0.16 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    3.326 ms  x0.09 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=1    1.005 ms  x0.30 vs bf16  (x0.27 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=2    1.548 ms  x0.20 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=4    2.600 ms  x0.12 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=1    1.239 ms  x0.24 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=2    1.583 ms  x0.19 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=4    1.962 ms  x0.15 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=1    2.809 ms  x0.11 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=2    1.563 ms  x0.19 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=4    2.642 ms  x0.11 vs bf16  (x0.10 vs own GEMV)  ok
+gate (18944x3584)    B=16  F.linear   0.314 ms
+   v6 BN= 2 BK=128 w=1    4.295 ms  x0.07 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    5.829 ms  x0.05 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4   10.652 ms  x0.03 vs bf16  (x0.03 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    7.732 ms  x0.04 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    6.670 ms  x0.05 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    8.996 ms  x0.03 vs bf16  (x0.03 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    6.633 ms  x0.05 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    8.109 ms  x0.04 vs bf16  (x0.03 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    8.429 ms  x0.04 vs bf16  (x0.03 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    2.586 ms  x0.12 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    5.270 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    5.423 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    3.775 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    4.074 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    4.814 ms  x0.07 vs bf16  (x0.06 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    4.160 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    3.853 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    6.622 ms  x0.05 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=1    1.986 ms  x0.16 vs bf16  (x0.14 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=2    3.223 ms  x0.10 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=4    5.145 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=1    2.457 ms  x0.13 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=2    3.134 ms  x0.10 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=4    3.898 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=1    5.692 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=2    3.128 ms  x0.10 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=4    5.235 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=1    2.191 ms  x0.14 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=2    2.233 ms  x0.14 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=4    3.297 ms  x0.10 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=1    2.655 ms  x0.12 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=2    2.996 ms  x0.10 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=4    2.987 ms  x0.10 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=1   13.850 ms  x0.02 vs bf16  (x0.02 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=2    3.242 ms  x0.10 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=4    4.497 ms  x0.07 vs bf16  (x0.06 vs own GEMV)  ok
+down (3584x18944)    GEMV B=1 (BK=512):   0.328 ms
+down (3584x18944)    B= 2  F.linear   0.318 ms
+   v6 BN= 2 BK=128 w=1    0.572 ms  x0.56 vs bf16  (x0.57 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    0.678 ms  x0.47 vs bf16  (x0.48 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    0.978 ms  x0.33 vs bf16  (x0.34 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    1.055 ms  x0.30 vs bf16  (x0.31 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    0.840 ms  x0.38 vs bf16  (x0.39 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    0.834 ms  x0.38 vs bf16  (x0.39 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    0.907 ms  x0.35 vs bf16  (x0.36 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    1.065 ms  x0.30 vs bf16  (x0.31 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    0.838 ms  x0.38 vs bf16  (x0.39 vs own GEMV)  ok
+down (3584x18944)    B= 3  F.linear   0.308 ms
+   v6 BN= 2 BK=128 w=1    1.144 ms  x0.27 vs bf16  (x0.29 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    1.314 ms  x0.23 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    1.958 ms  x0.16 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    2.090 ms  x0.15 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    1.603 ms  x0.19 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    1.627 ms  x0.19 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    1.777 ms  x0.17 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    2.040 ms  x0.15 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    1.600 ms  x0.19 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.748 ms  x0.41 vs bf16  (x0.44 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    1.303 ms  x0.24 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    1.005 ms  x0.31 vs bf16  (x0.33 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    1.003 ms  x0.31 vs bf16  (x0.33 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    0.909 ms  x0.34 vs bf16  (x0.36 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    0.938 ms  x0.33 vs bf16  (x0.35 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    1.264 ms  x0.24 vs bf16  (x0.26 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.985 ms  x0.31 vs bf16  (x0.33 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    1.145 ms  x0.27 vs bf16  (x0.29 vs own GEMV)  ok
+down (3584x18944)    B= 4  F.linear   0.314 ms
+   v6 BN= 2 BK=128 w=1    1.146 ms  x0.27 vs bf16  (x0.29 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    1.318 ms  x0.24 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    1.967 ms  x0.16 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    2.071 ms  x0.15 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    1.641 ms  x0.19 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    1.622 ms  x0.19 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    1.802 ms  x0.17 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    2.030 ms  x0.15 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    1.651 ms  x0.19 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    0.759 ms  x0.41 vs bf16  (x0.43 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    1.299 ms  x0.24 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    1.012 ms  x0.31 vs bf16  (x0.32 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    0.979 ms  x0.32 vs bf16  (x0.33 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    0.900 ms  x0.35 vs bf16  (x0.36 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    0.961 ms  x0.33 vs bf16  (x0.34 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    1.368 ms  x0.23 vs bf16  (x0.24 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    0.984 ms  x0.32 vs bf16  (x0.33 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    1.151 ms  x0.27 vs bf16  (x0.28 vs own GEMV)  ok
+down (3584x18944)    B= 8  F.linear   0.337 ms
+   v6 BN= 2 BK=128 w=1    2.256 ms  x0.15 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    2.556 ms  x0.13 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    3.847 ms  x0.09 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    4.131 ms  x0.08 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    3.171 ms  x0.11 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    3.237 ms  x0.10 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    3.418 ms  x0.10 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    3.982 ms  x0.08 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    3.243 ms  x0.10 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    1.522 ms  x0.22 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    2.512 ms  x0.13 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    2.037 ms  x0.17 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    1.966 ms  x0.17 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    1.773 ms  x0.19 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    1.877 ms  x0.18 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    2.836 ms  x0.12 vs bf16  (x0.12 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    1.919 ms  x0.18 vs bf16  (x0.17 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    2.241 ms  x0.15 vs bf16  (x0.15 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=1    0.956 ms  x0.35 vs bf16  (x0.34 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=2    1.434 ms  x0.23 vs bf16  (x0.23 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=4    2.434 ms  x0.14 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=1    1.325 ms  x0.25 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=2    1.335 ms  x0.25 vs bf16  (x0.25 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=4    1.490 ms  x0.23 vs bf16  (x0.22 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=1    2.983 ms  x0.11 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=2    1.604 ms  x0.21 vs bf16  (x0.20 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=4    1.597 ms  x0.21 vs bf16  (x0.21 vs own GEMV)  ok
+down (3584x18944)    B=16  F.linear   0.336 ms
+   v6 BN= 2 BK=128 w=1    4.386 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=2    5.034 ms  x0.07 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 2 BK=128 w=4    7.575 ms  x0.04 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=1    7.880 ms  x0.04 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=2    6.274 ms  x0.05 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=256 w=4    6.419 ms  x0.05 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=1    6.634 ms  x0.05 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=2    7.915 ms  x0.04 vs bf16  (x0.04 vs own GEMV)  ok
+   v6 BN= 2 BK=512 w=4    6.403 ms  x0.05 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=1    2.914 ms  x0.12 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=2    4.950 ms  x0.07 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 4 BK=128 w=4    4.021 ms  x0.08 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=1    3.941 ms  x0.09 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=2    3.465 ms  x0.10 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 4 BK=256 w=4    3.694 ms  x0.09 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=1    4.182 ms  x0.08 vs bf16  (x0.08 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=2    3.772 ms  x0.09 vs bf16  (x0.09 vs own GEMV)  ok
+   v6 BN= 4 BK=512 w=4    4.405 ms  x0.08 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=1    1.858 ms  x0.18 vs bf16  (x0.18 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=2    2.972 ms  x0.11 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=128 w=4    4.763 ms  x0.07 vs bf16  (x0.07 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=1    2.526 ms  x0.13 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=2    2.602 ms  x0.13 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN= 8 BK=256 w=4    2.885 ms  x0.12 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=1    5.967 ms  x0.06 vs bf16  (x0.05 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=2    3.088 ms  x0.11 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN= 8 BK=512 w=4    3.090 ms  x0.11 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=1    2.467 ms  x0.14 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=2    2.094 ms  x0.16 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN=16 BK=128 w=4    2.911 ms  x0.12 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=1    2.864 ms  x0.12 vs bf16  (x0.11 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=2    2.499 ms  x0.13 vs bf16  (x0.13 vs own GEMV)  ok
+   v6 BN=16 BK=256 w=4    2.057 ms  x0.16 vs bf16  (x0.16 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=1   13.836 ms  x0.02 vs bf16  (x0.02 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=2    3.422 ms  x0.10 vs bf16  (x0.10 vs own GEMV)  ok
+   v6 BN=16 BK=512 w=4    2.369 ms  x0.14 vs bf16  (x0.14 vs own GEMV)  ok
+V6 TUNE DONE

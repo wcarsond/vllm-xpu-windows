@@ -219,3 +219,30 @@ physics says one batch column rides free under the weight read and more
 don't, on this unpack. Candidates for next stint: lighter unpack (fewer int
 ops), subgroup tricks, or calling the pocket what it is and routing q13 to
 single-stream presets.
+
+## The morning stint (2026-10-25): "fast with one means fast with two" + "all the knobs?"
+
+Both challenges tested to the ground:
+
+**The two-or-three theory.** v6 built the strongest version of it: the GEMV's
+exact structure, accumulator BN deep, loop purely elementwise, ONE reduction
+after the K loop (v3/v4/v5 all paid a cross-lane tl.sum per k-block). Result:
+same law as every other structure - each extra batch column costs ~0.8 of a
+full GEMV regardless of arrangement (B=2 ~1.8x GEMV, B=3 ~2.4x, B=8 ~3.7x).
+Six structures agree. Conclusion with a mechanism: the GEMV is not riding
+idle hardware - unpack (~12 int ops/weight) + exactly one fma fills the
+vector pipe while the weight bytes stream. One column fits in the draft.
+bf16 escapes via XMX for batch, and tl.dot proved XMX can't be fed from
+in-register unpacked tiles. The B=2-31 pocket is a routing problem
+(unpack-to-scratch + oneDNN crosses over around B~8; prefill B>=32 likewise),
+not a tuning problem.
+
+**The knob audit.** Two knobs had never been turned: num_warps=1 (new best
+for v6) and warp_size - the XPU subgroup width, which the ENTIRE season ran
+at Triton's default 32. Subgroup 16 + one warp: gate 1.21x, down 1.14x vs
+F.linear standalone (200 reps, all shapes). Wired into the GEMV.
+
+**Engine verdict (7B, text identical):** batch-1 32.7 vs 30.0 tok/s =
+**1.09x - the packed model is now FASTER than the bf16 it bit-exactly
+stores**, at -19% weight VRAM and +40% KV cache. B=3 unchanged at 0.44x
+(see above - routing lap queued). Fork at 7e294c4b1a.
