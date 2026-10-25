@@ -80,11 +80,17 @@ matmul - a quant level that does not exist elsewhere: **bf16 in 81% of the VRAM,
 | lap | kernel | result |
 |---|---|---|
 | 1 (`triton-fused-gemv.input.py`) | per-element plane loads | bitwise EXACT, **0.64x** - nibble byte fetched 2x, bitmap byte 8x |
-| 2 (`triton-fused-gemv2.input.py`) | word-packed int32 loads, 2D-broadcast shifts in registers | bitwise EXACT, **1.02x** (0.293 vs 0.298 ms; 458 GB/s effective vs a 450 GB/s roofline reference) |
+| 2 (`triton-fused-gemv2.input.py`) | word-packed int32 loads, 2D-broadcast shifts in registers | bitwise EXACT, 1.02x single-point |
+| 3 (`triton-fused-gemv3.input.py`: depth sweep, BK x num_warps on BOTH kernels) | best ref 0.296 ms vs best packed 0.274 ms | **1.08x, stable over 3x100-iter repeats** (`confirm-best.input.py`) |
 
-Honest reading: 1.02x is parity within noise - the claim is "no speed penalty", not "faster". The prize is the
-footprint: ~19% of weight VRAM back at zero loss (~9 GB on this pair). The 1.23x ideal would need the unpack ALU
-fully hidden under the memory time; a BK/num_warps lap may find more.
+Two honest notes from the depth lap. The sweep's bitwise "fails" across schedules are fp32 accumulation
+reassociation, not a bug: max abs diff <= 1.2e-6 on 8192-term dots and exactly 0 at matched schedule
+(`check-fail.input.py`) - the same class of variation cuBLAS shows between algorithms; the weights themselves
+are bit-exact. And best-vs-best only counts because both kernels were tuned; a tuned packed kernel against an
+untuned reference would have been juice. Final claim: **bf16 weights in 81% of the VRAM, outputs exact to fp32
+reassociation, 1.08x faster at batch-1 GEMV** (~9 GB back on this pair; 14B bf16 fits one 24 GB card, ~28B the
+pair). The gap to the 1.23x byte-ideal is unpack ALU not fully hidden; bigger models are more memory-bound per
+token, so they keep more of the win.
 
 ## Next
 
