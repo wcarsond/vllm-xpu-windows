@@ -1,0 +1,84 @@
+# Codec notes: compressing the slow links on two B60s
+
+One night, 2026-10-24/25. The cards have no peer access on Windows (README, bug 2), so card-to-card is
+card->host->card at 8.0 GB/s (torch `.to`) to 13.7 GB/s (SYCL two-copy, `probe/p2p.cpp`), and a model that
+spills streams over the same kind of slow link. The question: can compression make the slow links act fast -
+lossless by default, a sparsity boost where a layer tolerates it? Every script is in `server/`, named
+`<thing>.input.py`, outputs beside it; same machine as the rest of this repo.
+
+## The ratio (what is in the bytes)
+
+| measurement | script | result |
+|---|---|---|
+| bf16 weight planes, zlib on raw bytes | `planezip.py` | 12.70 bits/wt |
+| sign/exponent/mantissa plane split, zlib each | `planezip.py` | **11.10** (the split is worth 12.6%), EXACT round trip |
+| static rANS on the planes | `rans.py` | **10.63** against an entropy floor of 10.58, EXACT |
+| real activations, lossless | `p2p-crossover.input.py` | r = 0.70 |
+| + RELOM zeroing, tau=0.01 / 0.03 | same | r = 0.58 / **0.31**; the coding stays EXACT, the loss is the zeroing |
+
+The planes compress oppositely: exponent ~2.6 bits of entropy, mantissa ~7.0 (near random), sign ~1.0. The win
+lives in the exponent plane. The int4 codes of a GPTQ model are a bell centered on code 8 with 14.1% frequency-
+coding headroom (`entropy-planes.input.py`).
+
+Dead ends, measured dead:
+
+- **Delta-encoding MoE experts against a shared base: dead for both origins.** Full weights ~6% explained by the
+  mean expert, from-scratch (Qwen3-30B-A3B) and upcycled (Qwen1.5-MoE) alike. An earlier headline of "scales
+  88-97% shared" was a metric artifact: explained-by-mean divided by raw energy instead of variance, inflated by
+  the DC offset of all-positive data. The centered metric collapses it to 5-6% (`sharing-recheck.input.py`).
+- **Per-value scientific notation as a lossy format loses to grouped-linear** by ~3 bits/wt at matched error
+  (`scinote-codec.input.py`): a per-value exponent costs ~2 bits/wt where a shared group scale costs ~0.1.
+  The split pays lossless, not lossy.
+- **Per-term magnitude skipping on Gaussian activations**: only the exact zeros are free; the error concentrates
+  10-35x on near-cancellation outputs (`mag-skip-test.input.py`).
+
+## RELOM, the sparsity boost
+
+Real activations are contextually sparse and it is violently layer-dependent: layer 27's down_proj input drops
+81% of its dims at under 2% output error, layer 0 manages ~14% (`relom-realact.input.py`). End to end through
+all 28 layers, tau=0.001 keeps 99.0% top-1 agreement at ppl 1.007x; uniform tau=0.02 detonates (78.1%, 1.40x).
+Per-layer local error budgets over-skip because the compounding is global (`relom-e2e`, `relom-tune`,
+`relom-judge`: 8.5% aggregate skip at 100% fidelity on the local-budget knob). The threshold runs in pure
+integer on the 15-bit magnitude code - keep if `mag >= rowmax - K*128` - and matches the float decision's drop
+fraction exactly; thresholding the exponent byte alone is power-of-2 coarse and was rejected (`relom-faf`).
+
+## The GPU side: Triton-XPU on Windows works
+
+| kernel | result |
+|---|---|
+| plane split (`triton-first.input.py`) | EXACT, 145 GB/s |
+| RELOM mag15 (`triton-relom.input.py`) | EXACT, 593 GB/s |
+| rANS decode, one stream per program (`triton-rans-decode`) | EXACT, 1.1 GB/s - 50-90x too slow |
+| vectorized lanes, int64 state (`triton-rans-vec`) | EXACT, 6.5 |
+| int32 state, BLOCK=64, renorm bounded at 2 (`triton-rans-opt`) | EXACT, **20.9 GB/s** |
+
+int64 is a tax (the rANS state fits 31 bits). Bigger frames hurt: L=512 -> 2048 is 4-5x slower - the card wants
+many small streams, not few big ones. BLOCK=256 is a dead zone; 64 is the sweet spot. Throughput was measured on
+tiled identical streams, which is cache-optimistic.
+
+## Overlap is the whole game
+
+Serial transfer-then-decode **loses**: 0.49x against just moving the raw bytes (`pipeline-e2e.input.py`).
+Overlapped - decode chunk k while chunk k+1 crosses - the win condition drops from T > 2*link/(1-r) to
+**T > link**, and 20.9 clears 8-13.7: modeled 1.43x lossless, up to 2.6x with RELOM (`p3-overlap-model`).
+The mechanism is real: a copy and the decode on two streams of ONE card run concurrently, 1.85x toward the
+ideal 2.0 (`pipeline-overlap.input.py`).
+
+Two cards is another story and the README already knew it: concurrent cross-device streams took DEVICE_LOST
+twice before the lesson landed. The correctness fix was launching the card-1 kernel under
+`torch.xpu.device(1)`; the architectural fix is that a card<->card codec must ride the existing one-process
+LL all_reduce exchange (threads under the baton), compressing its payload - not invent a concurrent pipeline
+the driver faults on. The clean overlap win is the single-card spill path: host -> card, decode on the same
+card (`pipeline-spill.input.py`, written, not yet measured).
+
+## Next
+
+- **Fixed-width variants are probably the production codec**: bit-pack the exponent plane to 4 bits (14
+  distinct values), bitmap+pack after RELOM. Decode at elementwise speed (145-593 GB/s) for slightly worse
+  ratio - r=0.75 lossless, ~0.33 lossy - so the overlapped speedup is ~1/r with no state machine, no TDR risk,
+  and trivial fusion. rANS stays as the ratio ceiling (the entropy floor, proven reachable on this card).
+- GPU encode for live card<->card payloads; the end-to-end spill number; per-layer tau wired into the codec.
+
+Honesty notes: the overlap win on the real link is assembled from measured parts (ratio, decode throughput,
+link bandwidth, the 1.85x overlap), not yet measured end to end; activations came from one short prompt set;
+rANS throughput is the tiled-streams number.

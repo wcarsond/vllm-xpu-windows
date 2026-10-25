@@ -1,0 +1,16 @@
+=== MSB/LSB split across Qwen3-30B-A3B (from-scratch MoE) 2026-10-24 ===
+explained-by-shared-base %%:  SCALES (magnitude/MSB)  vs  FULL-WEIGHT (pattern/LSB)
+(dequant gate passed: zero-centered)
+L0   gate_proj   scales= 88.0%   full-weight=  0.9%
+L0   up_proj     scales= 89.5%   full-weight=  0.8%
+L0   down_proj   scales= 96.6%   full-weight=  0.8%
+L5   gate_proj   scales= 96.5%   full-weight=  1.2%
+L5   up_proj     scales= 97.1%   full-weight=  0.8%
+L5   down_proj   scales= 96.4%   full-weight=  0.8%
+L20  gate_proj   scales= 96.6%   full-weight=  1.4%
+L20  up_proj     scales= 97.0%   full-weight=  0.8%
+L20  down_proj   scales= 96.8%   full-weight=  0.8%
+L40  gate_proj   scales= 94.3%   full-weight=  1.3%
+L40  up_proj     scales= 96.4%   full-weight=  0.8%
+L40  down_proj   scales= 96.2%   full-weight=  0.8%
+=== done ===

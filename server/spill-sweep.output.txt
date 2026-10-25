@@ -1,0 +1,8 @@
+22:05:22  === spill sweep qwen3-next-80b @ 64GB RAM (RAM=63.3GB installed) 2026-10-24 ===
+22:05:22  warming/loading the model with a tiny request...
+22:06:17  model ready (first request 55.1s incl load)
+22:06:29  ctx~1000    prompt_tokens=1041     prompt-eval~ 10.8s  decode=  0.0 tok/s
+22:07:01  ctx~32000   prompt_tokens=33064    prompt-eval~ 30.7s  decode=  0.0 tok/s
+22:07:01  ctx~64000   FAILED: HTTP Error 400: Bad Request
+22:07:01  ctx~100000  FAILED: HTTP Error 400: Bad Request
+22:07:01  === done ===
