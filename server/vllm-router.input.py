@@ -62,8 +62,8 @@ def read_ini():
     return router, models
 
 
-LLAMA_SERVER = pathlib.Path(r"C:\Users\claude\llama.cpp-b60\vk-allreduce-fa\llama.cpp\build\bin\Release\llama-server.exe")
-GGUF_DIR = pathlib.Path(r"C:\Users\claude\models-b60")
+LLAMA_SERVER = pathlib.Path(r"D:\agent-wt\q12h-moe\build-vk\bin\Release\llama-server.exe")
+GGUF_DIR = pathlib.Path(r"M:\models-b60")   # 2026-11-01: the live model drive
 
 
 def b60_vulkan_devices():
@@ -98,6 +98,13 @@ def llamacpp_cmd(model_id, cfg, port):
         cmd += ["--mmproj", str(mm if mm.is_absolute() else GGUF_DIR / mm)]
     if cfg.get("chat_template_kwargs"):
         cmd += ["--chat-template-kwargs", cfg["chat_template_kwargs"]]
+    # ubatch (2026-11-03): Gemma 4 reads a picture's tokens with non-causal attention, so the whole picture must fit in
+    # one micro-batch; at the default 512 a tall 1004x1280 crop hit GGML_ASSERT "non-causal attention requires n_ubatch
+    # >= n_tokens" and every request came back 502 (hawkeye-det race, version C). Default to 1024 (+18% prompt on B60).
+    ub = cfg.get("ubatch", "1024")
+    cmd += ["-b", ub, "-ub", ub]
+    if cfg.get("ts"):
+        cmd += ["-ts", cfg["ts"]]
     env = dict(os.environ)
     env.pop("ZE_AFFINITY_MASK", None)
     env.pop("ONEAPI_DEVICE_SELECTOR", None)
