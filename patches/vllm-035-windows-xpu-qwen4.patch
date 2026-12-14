@@ -1,107 +1,3 @@
-﻿From 9151397004a57850750fa2c70fbf62a6694a7812 Mon Sep 17 00:00:00 2001
-From: "Claude (big PC)" <claude@bigpc.local>
-Date: Sun, 13 Dec 2026 18:54:20 -0500
-Subject: [PATCH 1/2] Windows XPU 0.35 port + Qwen4 XPU/MTP/QSA Xe2 speedups
- (2656 pp / 87 tg / 193 @ 3x)
-
-- Port Windows XPU one-process executor, xpu_exchange1p, q13, and Windows guards to 0.35
-- Stage Qwen4 PLE n-gram rows on host before graph replay to unblock FULL_DECODE_ONLY XPU graphs
-- Fuse Qwen4 XPU HyperConnection via Triton norm/silu/gate_mix/combine_norm + merged down+inject
-- Fix Qwen4 XPU MTP draft model (QSA, draft quant config, ReplicatedLinear FC, 8B local argmax, BF16 MoE transpose)
-- Fix vLLM 0.35 split graph capture caps, per-rank profiling throwaway graph pools, and pre-replay baton alignment
-- Add Intel Xe2 QSA sparse-attention and indexer tuning tables (BLOCK_N=16, 8 warps: 22x faster PP, 6x faster MTP verify)
-
-Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
----
- requirements/common.txt                       |    4 +-
- requirements/windows.txt                      |    3 +
- setup.py                                      |   54 +-
- vllm/_aiter_ops.py                            |    4 +-
- vllm/benchmarks/throughput.py                 |   13 +-
- vllm/collect_env.py                           |   10 +-
- vllm/compilation/cuda_graph.py                |   11 +
- vllm/config/engram.py                         |    1 +
- vllm/config/model.py                          |    3 +
- vllm/config/vllm.py                           |    5 +
- .../device_communicators/xpu_communicator.py  |  165 +-
- .../xpu_exchange_ext/xpu_exchange.cpp         |  686 +++++++
- .../xpu_exchange_ext/xpu_exchange1p.cpp       |  365 ++++
- .../device_communicators/xpu_gpu_exchange.py  |  111 ++
- .../device_communicators/xpu_oneproc.py       |  474 +++++
- .../device_communicators/xpu_ram_relay.py     |  219 +++
- .../device_communicators/xpu_shm_exchange.py  |  140 ++
- vllm/distributed/parallel_state.py            |   51 +-
- vllm/distributed/utils.py                     |    3 +-
- vllm/entrypoints/cli/launch.py                |   14 +-
- vllm/entrypoints/cli/openai.py                |    6 +-
- vllm/entrypoints/cli/serve.py                 |   18 +-
- .../entrypoints/launchers/api_server/entry.py |    9 +-
- vllm/entrypoints/launchers/dp_supervisor.py   |   19 +-
- vllm/entrypoints/launchers/grpc_server.py     |   16 +-
- vllm/entrypoints/launchers/launcher.py        |    3 +-
- vllm/entrypoints/launchers/render/entry.py    |    9 +-
- vllm/envs.py                                  |    7 +-
- .../layers/fused_moe/experts/xpu_moe.py       |   17 +-
- .../model_executor/layers/quantization/q13.py |  758 ++++++++
- .../ipc_backends/memfd_storage.py             |    6 +-
- .../model_loader/weight_utils.py              |   54 +
- vllm/model_executor/models/config.py          |    1 +
- vllm/model_executor/models/registry.py        |    4 +
- vllm/models/qwen4_exp/__init__.py             |   12 +-
- vllm/models/qwen4_exp/nvidia/ops/qsa.py       |   44 +-
- .../qwen4_exp/nvidia/ops/qsa_indexer.py       |  138 +-
- vllm/models/qwen4_exp/nvidia/qsa.py           |    7 +-
- vllm/models/qwen4_exp/nvidia/qsa_indexer.py   |    6 +-
- vllm/models/qwen4_exp/xpu/__init__.py         |    3 +
- vllm/models/qwen4_exp/xpu/model.py            | 1703 +++++++++++++++++
- vllm/models/qwen4_exp/xpu/model_state.py      |  153 ++
- vllm/models/qwen4_exp/xpu/mtp.py              |  411 ++++
- vllm/parser/engine/registered_adapters.py     |    6 +
- vllm/parser/qwen4.py                          |   70 +
- vllm/platforms/interface.py                   |   25 +
- vllm/platforms/xpu.py                         |  101 +-
- vllm/reasoning/__init__.py                    |    4 +
- .../qwen4_engine_reasoning_parser.py          |    6 +
- vllm/renderers/chat_utils/chat_message.py     |    7 +-
- vllm/renderers/qwen4.py                       |  169 ++
- vllm/renderers/registry.py                    |    1 +
- vllm/snapshot/server.py                       |    9 +-
- vllm/tokenizers/registry.py                   |    1 +
- vllm/tool_parsers/__init__.py                 |    4 +
- vllm/tool_parsers/qwen4_engine_tool_parser.py |    8 +
- vllm/transformers_utils/config.py             |   12 +
- vllm/utils/extensible_tensor.py               |    4 +-
- vllm/utils/network_utils.py                   |    5 +
- vllm/utils/system_utils.py                    |    7 +
- vllm/v1/engine/utils.py                       |   30 +-
- vllm/v1/executor/multiproc_executor.py        |  125 +-
- vllm/v1/executor/oneproc_executor.py          |  254 +++
- vllm/v1/utils.py                              |   14 +-
- vllm/v1/worker/gpu/cudagraph_utils.py         |   28 +-
- vllm/v1/worker/gpu/pp_utils.py                |   27 +-
- vllm/v1/worker/gpu/sample/states.py           |    4 +-
- vllm/v1/worker/gpu_worker.py                  |    4 +-
- vllm/v1/worker/xpu_model_runner.py            |    8 +-
- vllm/v1/worker/xpu_worker.py                  |  168 ++
- 70 files changed, 6698 insertions(+), 143 deletions(-)
- create mode 100644 requirements/windows.txt
- create mode 100644 vllm/distributed/device_communicators/xpu_exchange_ext/xpu_exchange.cpp
- create mode 100644 vllm/distributed/device_communicators/xpu_exchange_ext/xpu_exchange1p.cpp
- create mode 100644 vllm/distributed/device_communicators/xpu_gpu_exchange.py
- create mode 100644 vllm/distributed/device_communicators/xpu_oneproc.py
- create mode 100644 vllm/distributed/device_communicators/xpu_ram_relay.py
- create mode 100644 vllm/distributed/device_communicators/xpu_shm_exchange.py
- create mode 100644 vllm/model_executor/layers/quantization/q13.py
- create mode 100644 vllm/models/qwen4_exp/xpu/__init__.py
- create mode 100644 vllm/models/qwen4_exp/xpu/model.py
- create mode 100644 vllm/models/qwen4_exp/xpu/model_state.py
- create mode 100644 vllm/models/qwen4_exp/xpu/mtp.py
- create mode 100644 vllm/parser/qwen4.py
- create mode 100644 vllm/reasoning/qwen4_engine_reasoning_parser.py
- create mode 100644 vllm/renderers/qwen4.py
- create mode 100644 vllm/tool_parsers/qwen4_engine_tool_parser.py
- create mode 100644 vllm/v1/executor/oneproc_executor.py
-
 diff --git a/requirements/common.txt b/requirements/common.txt
 index e6b2b76935..926676503d 100644
 --- a/requirements/common.txt
@@ -4022,10 +3918,26 @@ index 9e533e28b4..1b4c669374 100644
                  Qwen4ExpForCausalLM,
                  Qwen4ExpForConditionalGeneration,
 diff --git a/vllm/models/qwen4_exp/nvidia/ops/qsa.py b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
-index 90c234e990..ee763c7387 100644
+index 90c234e990..3d0bebf477 100644
 --- a/vllm/models/qwen4_exp/nvidia/ops/qsa.py
 +++ b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
-@@ -58,6 +58,12 @@ def _maybe_dequant(tile):
+@@ -24,7 +24,7 @@ def _is_sm120() -> bool:
+ 
+ @triton.jit
+ def _maybe_dequant(tile):
+-    if tile.dtype == tl.uint8:
++    if tl.constexpr(tile.dtype == tl.uint8):
+         # e4m3 bytes below sm_89 (no Triton fp8e4nv pointer type): sign to bit
+         # 15, exp+mantissa to bits 13..7 gives the fp16 of x * 2^-8. Exact for
+         # every finite code; the two NaN codes decode to +-480 after the host
+@@ -52,12 +52,18 @@ def _maybe_dequant(tile):
+             is_pure=True,
+             pack=4,
+         )
+-    elif tile.dtype == tl.float8e4nv:
++    elif tl.constexpr(tile.dtype == tl.float8e4nv):
+         return tile.to(tl.float16)
+     else:
          return tile
  
  
@@ -4038,30 +3950,69 @@ index 90c234e990..ee763c7387 100644
  @lru_cache(maxsize=1)
  def _is_sm80() -> bool:
      """True on sm_80 (A100/A30): selects the wide FP8 byte-decode tiles."""
-@@ -632,6 +638,22 @@ def _select_sm100_config(
+@@ -120,6 +126,7 @@ def _qsa_sparse_paged_gqa_splitk_kernel(
+     BLOCK_M: tl.constexpr,
+     BLOCK_N: tl.constexpr,
+     PHYSICAL_BLOCK_STRIDE: tl.constexpr,
++    IS_XPU: tl.constexpr = False,
+     launch_pdl: tl.constexpr = False,
+ ) -> None:
+     row = tl.program_id(0)
+@@ -145,8 +152,11 @@ def _qsa_sparse_paged_gqa_splitk_kernel(
+         mask=head_offsets[:, None] < GROUP_SIZE,
+         other=0.0,
+     )
+-    # Below sm_89 (raw e4m3 bytes) there is no FP8 MMA: upcast Q to fp16 once.
+-    if query.dtype == tl.uint8:
++    # Below sm_89 (raw e4m3 bytes) and on Intel Xe2 (no native e4m3 DPAS)
++    # upcast FP8 Q to fp16 once.
++    if tl.constexpr(
++        query.dtype == tl.uint8 or (IS_XPU and query.dtype == tl.float8e4nv)
++    ):
+         query = _maybe_dequant(query)
+ 
+     max_value = tl.full((BLOCK_M,), -1.0e20, dtype=tl.float32)
+@@ -200,7 +210,7 @@ def _qsa_sparse_paged_gqa_splitk_kernel(
+         # sm_90/sm_100 have FP8 MMAs only via wgmma/tcgen05, whose tiles are
+         # larger than BLOCK_M here, so Triton upcasts both to fp16 (exact).
+         # Below sm_89, dequant K to fp16 to match the upcast Q.
+-        if keys.dtype != query.dtype:
++        if tl.constexpr(keys.dtype != query.dtype):
+             keys = _maybe_dequant(keys)
+         values = tl.load(
+             v_cache_ptr
+@@ -373,7 +383,7 @@ def _store_qsa_rows_kernel(
+     dims = tl.arange(0, BLOCK_D)
+     slot = tl.load(slots_ptr + row)
+     valid = (row < num_rows) & (slot >= 0) & (slot < num_blocks * PAGE_SIZE)
+-    block = tl.maximum(slot, 0) // PAGE_SIZE
++    block = (tl.maximum(slot, 0) // PAGE_SIZE).to(tl.int64)
+     token = tl.maximum(slot, 0) % PAGE_SIZE
+     values = tl.load(
+         rows_ptr + row * stride_rows_row + dims * stride_rows_dim,
+@@ -632,6 +642,21 @@ def _select_sm100_config(
      return 64, 1, 2
  
  
 +def _select_xpu_config(base_programs: int) -> tuple[int, int, int]:
 +    """(block_n, target_splits, num_warps) tuned on Intel Xe2 (Arc Pro B65/B60).
 +
-+    Xe2's 16-wide XMX DPAS subgroup and 256-GRF register file avoid register
-+    spilling at BLOCK_N=16, num_warps=8: 22.3x faster at R=2048 prefill
-+    (869.8 ms -> 39.0 ms), 6.3x at R=4 MTP verify, and 5.2x at R=1 decode.
++    Uses single-subgroup workgroups (num_warps=1, BLOCK_N=16) on Xe2 BF16 XMX
++    DPAS across all batch sizes: 24 KiB SLM/CTA maximizes occupancy while
++    keeping every SLM store/load on the same hardware EU thread (eliminating
++    cross-subgroup SLM barrier hazards in triton-xpu).
 +    """
-+    if base_programs <= 2:
-+        return 16, 32, 8
 +    if base_programs <= 16:
-+        return 16, 16, 8
-+    if base_programs <= 128:
-+        return 16, 4, 8
-+    return 16, 1, 8
++        return 16, 32, 1
++    if base_programs <= 256:
++        return 16, 4, 1
++    return 16, 1, 1
 +
 +
  def _select_config(
      num_rows: int,
      num_kv_heads: int,
-@@ -649,7 +671,9 @@ def _select_config(
+@@ -649,7 +674,9 @@ def _select_config(
      _select_sm100_config.
      """
      base_programs = num_rows * num_kv_heads
@@ -4072,7 +4023,7 @@ index 90c234e990..ee763c7387 100644
          BLOCK_N, target_splits, num_warps = _select_sm120_config(
              base_programs, use_prefill_config, is_fp8
          )
-@@ -833,7 +857,7 @@ def _qsa_sparse_paged_splitk(
+@@ -833,7 +860,7 @@ def _qsa_sparse_paged_splitk(
      """The split-K kernel (and merge) at _select_config's config."""
      is_fp8 = k_cache.dtype != torch.bfloat16
      group_size = q.shape[1] // k_cache.shape[2]
@@ -4081,7 +4032,18 @@ index 90c234e990..ee763c7387 100644
      physical_indices = valid_counts is not None
      if valid_counts is None:
          valid_counts = indices[:, -1]
-@@ -950,11 +974,7 @@ def warmup_qsa_sparse_paged_attention(
+@@ -908,8 +935,9 @@ def _qsa_sparse_paged_splitk(
+         PHYSICAL_BLOCK_STRIDE=k_cache.stride(0) // k_cache.stride(1)
+         if physical_indices
+         else 0,
++        IS_XPU=current_platform.is_xpu(),
+         num_warps=partial_warps,
+-        num_stages=2,
++        num_stages=1 if current_platform.is_xpu() else 2,
+         launch_pdl=use_pdl,
+     )
+     if num_splits == 1:
+@@ -950,11 +978,7 @@ def warmup_qsa_sparse_paged_attention(
      # An fp8 cache is allocated as uint8 storage; warm the dtype the impl hands
      # over: an e4m3 view on sm_89+, the raw bytes below.
      is_fp8 = kv_cache.dtype == torch.uint8
@@ -4094,7 +4056,7 @@ index 90c234e990..ee763c7387 100644
      cache_dtype = fp8_dtype if is_fp8 else key_cache.dtype
      # physical_indices=True (HiSparse) bypasses block_table and stays on split-K.
      if not physical_indices and qsa_fp8.use_fp8_decode_kernel(1, cache_dtype):
-@@ -966,7 +986,7 @@ def warmup_qsa_sparse_paged_attention(
+@@ -966,7 +990,7 @@ def warmup_qsa_sparse_paged_attention(
          )
      num_kv_heads = key_cache.shape[2]
      group_size = num_query_heads // num_kv_heads
@@ -4103,7 +4065,18 @@ index 90c234e990..ee763c7387 100644
  
      # Every config the dispatch can pick for this group size.
      profiles = {
-@@ -1117,8 +1137,8 @@ def qsa_store_cache_rows(
+@@ -1082,8 +1106,9 @@ def warmup_qsa_sparse_paged_attention(
+             PHYSICAL_BLOCK_STRIDE=key_cache.stride(0) // key_cache.stride(1)
+             if physical_indices
+             else 0,
++            IS_XPU=current_platform.is_xpu(),
+             num_warps=warps,
+-            num_stages=2,
++            num_stages=1 if current_platform.is_xpu() else 2,
+             launch_pdl=use_pdl,
+             grid=(num_rows, num_kv_heads, num_splits),
+         )
+@@ -1117,8 +1142,8 @@ def qsa_store_cache_rows(
      rows: torch.Tensor,
  ) -> None:
      """Store fixed-width rows in a QSA cache without boolean indexing."""
@@ -4114,7 +4087,7 @@ index 90c234e990..ee763c7387 100644
      if cache.ndim != 4 or cache.shape[2] != 1:
          raise ValueError("QSA cache must be [pages, page_size, 1, width]")
      if not all(cache.shape):
-@@ -1162,8 +1182,8 @@ def qsa_compress_groups_with_ratio(
+@@ -1162,8 +1187,8 @@ def qsa_compress_groups_with_ratio(
      rope_cache: torch.Tensor | None = None,
  ) -> tuple[torch.Tensor, torch.Tensor]:
      """Pool completed groups from the compressor-state ring and raw token rows."""
@@ -4126,7 +4099,7 @@ index 90c234e990..ee763c7387 100644
      if compress_ratio <= 0:
          raise ValueError("QSA compression ratio must be positive")
 diff --git a/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py b/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py
-index d19dc66690..32103d5e8e 100644
+index d19dc66690..7299f5e5a4 100644
 --- a/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py
 +++ b/vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py
 @@ -5,6 +5,7 @@
@@ -4163,16 +4136,18 @@ index d19dc66690..32103d5e8e 100644
      # tl.dot requires a reduction dimension of at least 16.
      BLOCK_D: tl.constexpr = max(16, triton.next_power_of_2(HEAD_DIM))
      request = tl.program_id(0)
-@@ -369,8 +375,13 @@ def warmup_qsa_mqa_paged_decode(
+@@ -368,9 +374,14 @@ def warmup_qsa_mqa_paged_decode(
+             DECODE_QUERY_LEN=decode_query_len,
              BLOCK_N=_DECODE_BLOCK_N,
              TILES_PER_PROG=tiles_per_program,
-             STAGES=2,
+-            STAGES=2,
 -            # tuned on GB300
 -            num_warps=1 if k_cache.dtype == torch.float8_e4m3fn else 2,
++            STAGES=1 if current_platform.is_xpu() else 2,
 +            MIN_DOT_N=_DECODE_MIN_DOT_N,
-+            # tuned on Xe2 (8 warps: 14.7x faster at 32K) / GB300
++            # Xe2: single subgroup per workgroup (num_warps=1) avoids cross-subgroup SLM hazards
 +            num_warps=(
-+                8
++                1
 +                if current_platform.is_xpu()
 +                else (1 if k_cache.dtype == torch.float8_e4m3fn else 2)
 +            ),
@@ -4186,10 +4161,10 @@ index d19dc66690..32103d5e8e 100644
 -    # tuned on GB300
 -    if k_cache.dtype == torch.float8_e4m3fn:
 -        TILE_R, STAGES, num_warps = 32, 2, 8
-+    # tuned on Intel Xe2 (16x16, K_TILES=32, STAGES=2, 8 warps: 6.2x faster than
-+    # the (32, 64, 16, 1, 4) fallback at 32K and fits 128 KiB SLM) / GB300
++    # Intel Xe2: single-subgroup (8, 16, 16, 1, 1) on BF16/FP16 XMX DPAS fits
++    # within 128 KiB SLM for all head counts (4..32) with zero cross-subgroup SLM traffic.
 +    if current_platform.is_xpu():
-+        TILE_R, BLOCK_N, K_TILES, STAGES, num_warps = 16, 16, 32, 2, 8
++        TILE_R, BLOCK_N, K_TILES, STAGES, num_warps = 8, 16, 16, 1, 1
 +    elif k_cache.dtype == torch.float8_e4m3fn:
 +        TILE_R, BLOCK_N, K_TILES, STAGES, num_warps = 32, 64, 16, 2, 8
      else:
@@ -4307,16 +4282,18 @@ index d19dc66690..32103d5e8e 100644
      if use_gvr2_topk(topk_backend, block_topk, logits.shape[1]):
          _gvr2_topk(logits, visible_blocks, block_topk, block_indices, prefill)
          return
-@@ -686,8 +739,13 @@ def qsa_select_paged_decode(
+@@ -685,9 +738,14 @@ def qsa_select_paged_decode(
+         DECODE_QUERY_LEN=decode_query_len,
          BLOCK_N=_DECODE_BLOCK_N,
          TILES_PER_PROG=tiles_per_program,
-         STAGES=2,
+-        STAGES=2,
 -        # tuned on GB300
 -        num_warps=1 if k_cache.dtype == torch.float8_e4m3fn else 2,
++        STAGES=1 if current_platform.is_xpu() else 2,
 +        MIN_DOT_N=_DECODE_MIN_DOT_N,
-+        # tuned on Xe2 (8 warps: 14.7x faster at 32K) / GB300
++        # Xe2: single subgroup per workgroup (num_warps=1) avoids cross-subgroup SLM hazards
 +        num_warps=(
-+            8
++            1
 +            if current_platform.is_xpu()
 +            else (1 if k_cache.dtype == torch.float8_e4m3fn else 2)
 +        ),
@@ -6817,7 +6794,7 @@ index 09a3a47dff..a3a732b690 100644
  
      def get_cudagraph_capture_defaults(
 diff --git a/vllm/platforms/xpu.py b/vllm/platforms/xpu.py
-index 43f7769ff5..094697fd3f 100644
+index 43f7769ff5..4bf2792c2c 100644
 --- a/vllm/platforms/xpu.py
 +++ b/vllm/platforms/xpu.py
 @@ -4,15 +4,22 @@
@@ -6844,7 +6821,27 @@ index 43f7769ff5..094697fd3f 100644
  import vllm.envs as envs
  from vllm.logger import init_logger
  from vllm.v1.attention.backends.registry import (
-@@ -312,6 +319,23 @@ class XPUPlatform(Platform):
+@@ -33,6 +40,19 @@ else:
+ 
+ logger = init_logger(__name__)
+ 
++# On Windows Level-Zero (e.g. Session 0 services without OpenCL ICD), triton-xpu
++# requires ocloc.exe on PATH or TRITON_INTEL_DEVICE_EXTENSIONS to detect Xe2 XMX
++# DPAS, 2D block I/O, and hardware BF16 conversion; without them check_extension
++# silently returns False and falls back to emulated FP32 dot in SLM.
++if sys.platform == "win32":
++    _ocloc_bin = r"C:\Program Files (x86)\Intel\oneAPI\ocloc\latest\bin"
++    if os.path.isdir(_ocloc_bin) and _ocloc_bin.lower() not in os.environ.get("PATH", "").lower():
++        os.environ["PATH"] = _ocloc_bin + os.pathsep + os.environ.get("PATH", "")
++    os.environ.setdefault(
++        "TRITON_INTEL_DEVICE_EXTENSIONS",
++        "cl_intel_subgroup_matrix_multiply_accumulate cl_intel_subgroup_2d_block_io cl_intel_bfloat16_conversions",
++    )
++
+ # On XPU, FLASH_ATTN_MLA resolves to the XPU-specific subclass everywhere
+ # (get_path()/get_class()), not only in the platform's backend selection.
+ register_backend(
+@@ -312,6 +332,23 @@ class XPUPlatform(Platform):
              return AttentionBackendEnum.TRITON_ATTN.get_path()
          elif selected_backend == AttentionBackendEnum.FLASH_ATTN:
              return cls._get_flash_attn_path(attn_selector_config.block_size)
@@ -6868,7 +6865,7 @@ index 43f7769ff5..094697fd3f 100644
          elif selected_backend:
              raise ValueError(
                  f"Invalid attention backend for {cls.device_name}, "
-@@ -435,6 +459,81 @@ class XPUPlatform(Platform):
+@@ -435,6 +472,81 @@ class XPUPlatform(Platform):
          if compilation_config.compile_sizes is None:
              compilation_config.compile_sizes = []
  
@@ -7971,6 +7968,74 @@ index d06651278d..ba1fe68d97 100644
  
  
  def _extrapolate_full_graph_memory(mem_samples: list[int], total_graphs: int) -> int:
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index 8b3678ccf2..d132bdb885 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -2331,6 +2331,39 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             hidden_states, input_batch, grammar_output
+         )
+ 
++        # Keep TP ranks 100% lockstep on accepted/rejected counts and sampled tokens
++        # under Windows OneProcExecutor even if fused RNG or 1-ULP rounding differs.
++        if current_platform.is_xpu() and self.parallel_config.tensor_parallel_size > 1:
++            from vllm.distributed.device_communicators import xpu_oneproc
++
++            if (
++                xpu_oneproc.enabled()
++                and xpu_oneproc.BATON is not None
++                and all(xpu_oneproc.BATON.active)
++                and sampler_output.sampled_token_ids.numel() > 0
++            ):
++                s_ids = sampler_output.sampled_token_ids
++                n_s = s_ids.numel()
++                n_r = num_sampled.numel()
++                packed = torch.cat(
++                    (
++                        s_ids.reshape(-1).to(torch.int32),
++                        num_sampled.reshape(-1).to(torch.int32),
++                        num_rejected.reshape(-1).to(torch.int32),
++                    )
++                )
++                rank0 = xpu_oneproc.exchange(packed, 1).view(2, -1)[0]
++                if xpu_oneproc.current_rank() != 0:
++                    s_ids.copy_(rank0[:n_s].view_as(s_ids).to(s_ids.dtype))
++                    num_sampled.copy_(
++                        rank0[n_s : n_s + n_r]
++                        .view_as(num_sampled)
++                        .to(num_sampled.dtype)
++                    )
++                    num_rejected.copy_(
++                        rank0[n_s + n_r :].view_as(num_rejected).to(num_rejected.dtype)
++                    )
++
+         if self.pp_handler is not None:
+             # Broadcast to non-last PP ranks (handles spec decode multi-token).
+             self.pp_handler.broadcast(
+@@ -2454,6 +2487,23 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 self.pcp_manager.sync_drafts(
+                     draft_tokens, input_batch.idx_mapping, self.speculator.draft_logits
+                 )
++            if (
++                current_platform.is_xpu()
++                and self.parallel_config.tensor_parallel_size > 1
++            ):
++                from vllm.distributed.device_communicators import xpu_oneproc
++
++                if (
++                    xpu_oneproc.enabled()
++                    and xpu_oneproc.BATON is not None
++                    and all(xpu_oneproc.BATON.active)
++                    and draft_tokens.numel() > 0
++                ):
++                    dt_r0 = xpu_oneproc.exchange(
++                        draft_tokens.contiguous().to(torch.int32), 1
++                    ).view(2, *draft_tokens.shape)[0]
++                    if xpu_oneproc.current_rank() != 0:
++                        draft_tokens = dt_r0.to(draft_tokens.dtype)
+             if num_spec_tokens < self.num_speculative_steps:
+                 draft_tokens[:, num_spec_tokens:] = -1
+             self.req_states.draft_tokens[input_batch.idx_mapping] = draft_tokens
 diff --git a/vllm/v1/worker/gpu/pp_utils.py b/vllm/v1/worker/gpu/pp_utils.py
 index 50d73722e6..c7cb620e40 100644
 --- a/vllm/v1/worker/gpu/pp_utils.py
@@ -8052,19 +8117,29 @@ index 50d73722e6..c7cb620e40 100644
              )
              for tensor in (sampled_token_ids, num_sampled, num_rejected):
 diff --git a/vllm/v1/worker/gpu/sample/states.py b/vllm/v1/worker/gpu/sample/states.py
-index c85b674466..ad28be7ef8 100644
+index c85b674466..166db8a0be 100644
 --- a/vllm/v1/worker/gpu/sample/states.py
 +++ b/vllm/v1/worker/gpu/sample/states.py
-@@ -54,7 +54,7 @@ class SamplingStates:
+@@ -37,6 +37,9 @@ class SamplingStates:
+         self.num_logprobs = np.empty(self.max_num_reqs, dtype=np.int32)
+         # -1 means no logprobs are requested.
+         self.num_logprobs.fill(NO_LOGPROBS)
++        # Dedicated per-instance RNG so TP workers sharing one process
++        # (Windows OneProcExecutor) draw identical per-request seeds.
++        self._rng = np.random.RandomState(0)
+ 
+     def add_request(self, req_idx: int, sampling_params: SamplingParams) -> bool:
+         temperature = sampling_params.temperature
+@@ -54,7 +57,7 @@ class SamplingStates:
          seed = sampling_params.seed
          self.seeds_set[req_idx] = seed is not None
          if seed is None:
 -            seed = np.random.randint(_NP_INT64_MIN, _NP_INT64_MAX)
-+            seed = np.random.randint(_NP_INT64_MIN, _NP_INT64_MAX, dtype=np.int64)
++            seed = int(self._rng.randint(_NP_INT64_MIN, _NP_INT64_MAX, dtype=np.int64))
          self.seeds.np[req_idx] = seed
  
          num_logprobs = sampling_params.logprobs
-@@ -151,4 +151,4 @@ class SamplingStates:
+@@ -151,4 +154,4 @@ class SamplingStates:
          return bool(np.any(self.seeds_set[idx_mapping_np]))
  
      def max_num_logprobs(self, idx_mapping_np: np.ndarray) -> int:
@@ -8311,34 +8386,3 @@ index a080cbeaa9..9681caf3f6 100644
          # Set random seed.
          set_random_seed(self.model_config.seed)
  
--- 
-2.55.0.windows.3
-
-
-From 142437507ddc81c313037a0bd2b47030f23bd1b6 Mon Sep 17 00:00:00 2001
-From: "Claude (big PC)" <claude@bigpc.local>
-Date: Sun, 13 Dec 2026 20:26:04 -0500
-Subject: [PATCH 2/2] [Qwen4][QSA] Cast block index to int64 in
- _store_qsa_rows_kernel
-
-Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
----
- vllm/models/qwen4_exp/nvidia/ops/qsa.py | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/vllm/models/qwen4_exp/nvidia/ops/qsa.py b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
-index ee763c7387..6b3100c99f 100644
---- a/vllm/models/qwen4_exp/nvidia/ops/qsa.py
-+++ b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
-@@ -379,7 +379,7 @@ def _store_qsa_rows_kernel(
-     dims = tl.arange(0, BLOCK_D)
-     slot = tl.load(slots_ptr + row)
-     valid = (row < num_rows) & (slot >= 0) & (slot < num_blocks * PAGE_SIZE)
--    block = tl.maximum(slot, 0) // PAGE_SIZE
-+    block = (tl.maximum(slot, 0) // PAGE_SIZE).to(tl.int64)
-     token = tl.maximum(slot, 0) % PAGE_SIZE
-     values = tl.load(
-         rows_ptr + row * stride_rows_row + dims * stride_rows_dim,
--- 
-2.55.0.windows.3
-

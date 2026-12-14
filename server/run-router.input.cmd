@@ -6,6 +6,7 @@ rem Why (2026-10-12): one named entry point for the service; vcvars64 so Triton 
 set HERE=%~dp0
 call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" > nul 2>&1
 set CC=cl
+if exist "C:\Program Files (x86)\Intel\oneAPI\ocloc\latest\bin" set "PATH=C:\Program Files (x86)\Intel\oneAPI\ocloc\latest\bin;%PATH%"
 set PATH=%HERE%..\.venv312\Library\bin;%PATH%
 set PYTHONUNBUFFERED=1
 set PORT=%1

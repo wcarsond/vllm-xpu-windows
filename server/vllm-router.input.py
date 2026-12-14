@@ -251,6 +251,13 @@ def serve_cmd(model_id, cfg, port):
         env["VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS"] = "0"
     env["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
     env["PYTHONFAULTHANDLER"] = "1"
+    ocloc_bin = r"C:\Program Files (x86)\Intel\oneAPI\ocloc\latest\bin"
+    if os.path.isdir(ocloc_bin) and ocloc_bin.lower() not in env.get("PATH", "").lower():
+        env["PATH"] = ocloc_bin + os.pathsep + env.get("PATH", "")
+    env.setdefault(
+        "TRITON_INTEL_DEVICE_EXTENSIONS",
+        "cl_intel_subgroup_matrix_multiply_accumulate cl_intel_subgroup_2d_block_io cl_intel_bfloat16_conversions",
+    )
     # 2026-12-12: `build = 035` runs THIS preset on the vLLM 0.35 worktree (src\vllm-035, the Windows XPU port carried
     # to 0.35.0rc1 plus upstream's Intel Qwen4 backend) instead of the installed October build. Same Python; the
     # worktree and the overlay's seven newer packages go first on PYTHONPATH for that one process, and the server is

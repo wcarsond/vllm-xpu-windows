@@ -1,7 +1,7 @@
-﻿From a5fae946c3c08c749feff06f7b21c05cfff688bd Mon Sep 17 00:00:00 2001
+From a5fae946c3c08c749feff06f7b21c05cfff688bd Mon Sep 17 00:00:00 2001
 From: "Claude (big PC)" <claude@bigpc.local>
 Date: Sun, 13 Dec 2026 20:26:35 -0500
-Subject: [PATCH] [GDN] Fix int32 conv_states_stride_0 overflow and guard
+Subject: [PATCH 1/2] [GDN] Fix int32 conv_states_stride_0 overflow and guard
  negative cache slots
 
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
@@ -460,6 +460,66 @@ index b457f3d..7267e36 100644
  
    TORCH_CHECK(num_v_heads % num_k_heads == 0);
  
+-- 
+2.55.0.windows.3
+
+
+From bef1b187de91e529ff48abfa0514e3542c043d76 Mon Sep 17 00:00:00 2001
+From: "Claude (big PC)" <claude@bigpc.local>
+Date: Mon, 14 Dec 2026 00:51:23 -0500
+Subject: [PATCH 2/2] [TopK] Reset Step 0 histogram counters before Step 1
+ fallback and guard dstIdx < topK
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+---
+ csrc/topk_per_row.cpp | 27 ++++++++++++++++++---------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/csrc/topk_per_row.cpp b/csrc/topk_per_row.cpp
+index 21f740a..66b76fc 100644
+--- a/csrc/topk_per_row.cpp
++++ b/csrc/topk_per_row.cpp
+@@ -350,14 +350,15 @@ bool processHistogramStep(
+       if (binIdx < thresholdBinIdx) {
+         // The element is part of the top-k selection
+         int dstIdx = atomicAdd(&smemFoundTopKValues[0], 1);
+-
+-        if constexpr (mergeBlocks) {
+-          smemOutput[dstIdx] = indices[idx];
+-        } else if constexpr (multipleBlocksPerRow) {
+-          smemOutput[dstIdx] = idx + rowStart;
+-          reinterpret_cast<float*>(smemOutput + topK)[dstIdx] = logit;
+-        } else {
+-          smemOutput[dstIdx] = idx;
++        if (dstIdx < topK) {
++          if constexpr (mergeBlocks) {
++            smemOutput[dstIdx] = indices[idx];
++          } else if constexpr (multipleBlocksPerRow) {
++            smemOutput[dstIdx] = idx + rowStart;
++            reinterpret_cast<float*>(smemOutput + topK)[dstIdx] = logit;
++          } else {
++            smemOutput[dstIdx] = idx;
++          }
+         }
+       }
+       if constexpr (step < 3) {
+@@ -514,7 +515,15 @@ static void topKPerRowJob(
+       topK);
+ 
+   if (continueToNextStep) {
+-    // Step 1: Process next 11 bits
++    // Step 0 was an optimistic 1-pass FP16 shortcut; Step 1 restarts a full
++    // 32-bit float radix from bit 31 (patternShift == 0), so reset Step 0's
++    // partial output count before re-scanning the row.
++    if (threadIdx_x == 0) {
++      smemFoundTopKValues[0] = 0;
++      smemFinalDstIdx[0] = 0;
++    }
++    sycl::group_barrier(group);
++    // Step 1: Process first 11 bits of float32 representation
+     continueToNextStep = processHistogramStep<
+         1,
+         kNumThreadsPerBlock,
 -- 
 2.55.0.windows.3
 
