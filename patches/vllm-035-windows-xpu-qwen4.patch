@@ -4300,6 +4300,24 @@ index d19dc66690..7299f5e5a4 100644
      )
      _topk(
          logits,
+diff --git a/vllm/models/qwen4_exp/nvidia/ops/qsa_prepare.py b/vllm/models/qwen4_exp/nvidia/ops/qsa_prepare.py
+index 322c66d32d..12e21b0b92 100644
+--- a/vllm/models/qwen4_exp/nvidia/ops/qsa_prepare.py
++++ b/vllm/models/qwen4_exp/nvidia/ops/qsa_prepare.py
+@@ -83,10 +83,10 @@ def _norm_rope(
+ @triton.jit
+ def _to_dst_dtype(x, dst, scale):
+     """Round to BF16 like the unfused path, then scale for an FP8 destination."""
+-    out_ty = dst.dtype.element_ty
++    out_ty: tl.constexpr = dst.dtype.element_ty
+     x = x.to(tl.bfloat16)
+-    if out_ty == tl.float8e4nv:
+-        x = x.to(tl.float32) / scale
++    if tl.constexpr(out_ty == tl.float8e4nv):
++        x = tl.minimum(tl.maximum(x.to(tl.float32) / scale, -448.0), 448.0)
+     return x.to(out_ty)
+ 
+ 
 diff --git a/vllm/models/qwen4_exp/nvidia/qsa.py b/vllm/models/qwen4_exp/nvidia/qsa.py
 index b37d125b50..b4aa5ddf07 100644
 --- a/vllm/models/qwen4_exp/nvidia/qsa.py
