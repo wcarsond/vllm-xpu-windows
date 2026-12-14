@@ -1,8 +1,8 @@
-From 9151397004a57850750fa2c70fbf62a6694a7812 Mon Sep 17 00:00:00 2001
+﻿From 9151397004a57850750fa2c70fbf62a6694a7812 Mon Sep 17 00:00:00 2001
 From: "Claude (big PC)" <claude@bigpc.local>
 Date: Sun, 13 Dec 2026 18:54:20 -0500
-Subject: [PATCH] Windows XPU 0.35 port + Qwen4 XPU/MTP/QSA Xe2 speedups (2656
- pp / 87 tg / 193 @ 3x)
+Subject: [PATCH 1/2] Windows XPU 0.35 port + Qwen4 XPU/MTP/QSA Xe2 speedups
+ (2656 pp / 87 tg / 193 @ 3x)
 
 - Port Windows XPU one-process executor, xpu_exchange1p, q13, and Windows guards to 0.35
 - Stage Qwen4 PLE n-gram rows on host before graph replay to unblock FULL_DECODE_ONLY XPU graphs
@@ -8311,6 +8311,34 @@ index a080cbeaa9..9681caf3f6 100644
          # Set random seed.
          set_random_seed(self.model_config.seed)
  
+-- 
+2.55.0.windows.3
+
+
+From 142437507ddc81c313037a0bd2b47030f23bd1b6 Mon Sep 17 00:00:00 2001
+From: "Claude (big PC)" <claude@bigpc.local>
+Date: Sun, 13 Dec 2026 20:26:04 -0500
+Subject: [PATCH 2/2] [Qwen4][QSA] Cast block index to int64 in
+ _store_qsa_rows_kernel
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+---
+ vllm/models/qwen4_exp/nvidia/ops/qsa.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/vllm/models/qwen4_exp/nvidia/ops/qsa.py b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
+index ee763c7387..6b3100c99f 100644
+--- a/vllm/models/qwen4_exp/nvidia/ops/qsa.py
++++ b/vllm/models/qwen4_exp/nvidia/ops/qsa.py
+@@ -379,7 +379,7 @@ def _store_qsa_rows_kernel(
+     dims = tl.arange(0, BLOCK_D)
+     slot = tl.load(slots_ptr + row)
+     valid = (row < num_rows) & (slot >= 0) & (slot < num_blocks * PAGE_SIZE)
+-    block = tl.maximum(slot, 0) // PAGE_SIZE
++    block = (tl.maximum(slot, 0) // PAGE_SIZE).to(tl.int64)
+     token = tl.maximum(slot, 0) % PAGE_SIZE
+     values = tl.load(
+         rows_ptr + row * stride_rows_row + dims * stride_rows_dim,
 -- 
 2.55.0.windows.3
 

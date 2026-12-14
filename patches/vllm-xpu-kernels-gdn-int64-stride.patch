@@ -1,0 +1,1646 @@
+﻿From 618278f1245efea1b5af1e68507ec0057b717120 Mon Sep 17 00:00:00 2001
+From: Carson <wcarsond@gmail.com>
+Date: Sun, 11 Oct 2026 00:10:17 -0400
+Subject: [PATCH] MoE grouped GEMM (Xe2): one translation unit per kernel
+ variant
+
+grouped_gemm_xe2_interface.hpp instantiated every variant of the cutlass
+grouped GEMM (int4/mxfp4, three fp8 scalings, bf16/fp16; 4-5 tile policies
+each; two activation types) in a single translation unit: about 62 kernels,
+over 30 GB to compile, impossible on a 32 GB machine.
+
+- grouped_gemm_xe2_families.hpp: the launcher template and the five
+  families as templates over tile policy and activation type (the only file
+  that includes cutlass)
+- grouped_gemm_xe2_launch.hpp: MoELaunchArgs, MoEFamily, 36 launcher
+  declarations, select_launcher (generated)
+- split/launch_<family>_<policy>_<adtype>.cpp: 36 units of one or two
+  kernels each; split/select.cpp: the dispatch table (generated)
+- grouped_gemm_xe2_interface.hpp: validation and family/policy choice only,
+  no cutlass; thresholds unchanged, two silent fall-throughs now TORCH_CHECK
+
+Generator: scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py.
+add_xe2_kernel_library globs *.cpp recursively, so no CMake change.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ .../xe_2/grouped_gemm_xe2_families.hpp        | 245 +++++++
+ .../xe_2/grouped_gemm_xe2_interface.hpp       | 596 +++---------------
+ .../xe_2/grouped_gemm_xe2_launch.hpp          |  74 +++
+ .../xe_2/split/launch_blockfp8_full_bf16.cpp  |   7 +
+ .../xe_2/split/launch_blockfp8_full_half.cpp  |   7 +
+ .../xe_2/split/launch_blockfp8_m16_bf16.cpp   |   7 +
+ .../xe_2/split/launch_blockfp8_m16_half.cpp   |   7 +
+ .../xe_2/split/launch_blockfp8_m32_bf16.cpp   |   7 +
+ .../xe_2/split/launch_blockfp8_m32_half.cpp   |   7 +
+ .../xe_2/split/launch_fp8_full_bf16.cpp       |   7 +
+ .../xe_2/split/launch_fp8_full_half.cpp       |   7 +
+ .../xe_2/split/launch_fp8_m16_bf16.cpp        |   7 +
+ .../xe_2/split/launch_fp8_m16_half.cpp        |   7 +
+ .../xe_2/split/launch_fp8_m32_bf16.cpp        |   7 +
+ .../xe_2/split/launch_fp8_m32_half.cpp        |   7 +
+ .../xe_2/split/launch_mxfp8_full_bf16.cpp     |   7 +
+ .../xe_2/split/launch_mxfp8_full_half.cpp     |   7 +
+ .../xe_2/split/launch_mxfp8_m16_bf16.cpp      |   7 +
+ .../xe_2/split/launch_mxfp8_m16_half.cpp      |   7 +
+ .../xe_2/split/launch_mxfp8_m32_bf16.cpp      |   7 +
+ .../xe_2/split/launch_mxfp8_m32_half.cpp      |   7 +
+ .../xe_2/split/launch_w16a16_full_bf16.cpp    |   7 +
+ .../xe_2/split/launch_w16a16_full_half.cpp    |   7 +
+ .../xe_2/split/launch_w16a16_m16_bf16.cpp     |   7 +
+ .../xe_2/split/launch_w16a16_m16_half.cpp     |   7 +
+ .../xe_2/split/launch_w16a16_m32_bf16.cpp     |   7 +
+ .../xe_2/split/launch_w16a16_m32_half.cpp     |   7 +
+ .../xe_2/split/launch_w16a16_n128_bf16.cpp    |   7 +
+ .../xe_2/split/launch_w16a16_n128_half.cpp    |   7 +
+ .../xe_2/split/launch_w16a16_n64_bf16.cpp     |   7 +
+ .../xe_2/split/launch_w16a16_n64_half.cpp     |   7 +
+ .../xe_2/split/launch_w4a16_full_bf16.cpp     |   7 +
+ .../xe_2/split/launch_w4a16_full_half.cpp     |   7 +
+ .../xe_2/split/launch_w4a16_m16_bf16.cpp      |   7 +
+ .../xe_2/split/launch_w4a16_m16_half.cpp      |   7 +
+ .../xe_2/split/launch_w4a16_m32_bf16.cpp      |   7 +
+ .../xe_2/split/launch_w4a16_m32_half.cpp      |   7 +
+ .../xe_2/split/launch_w4a16_m8_bf16.cpp       |   7 +
+ .../xe_2/split/launch_w4a16_m8_half.cpp       |   7 +
+ csrc/xpu/grouped_gemm/xe_2/split/select.cpp   |  58 ++
+ 40 files changed, 701 insertions(+), 524 deletions(-)
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_families.hpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_launch.hpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_bf16.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_half.cpp
+ create mode 100644 csrc/xpu/grouped_gemm/xe_2/split/select.cpp
+
+diff --git a/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_families.hpp b/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_families.hpp
+new file mode 100644
+index 0000000..ec97576
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_families.hpp
+@@ -0,0 +1,245 @@
++/***************************************************************************************************
++ * Copyright (c) 2025 Intel Corporation. All rights reserved.
++ * SPDX-License-Identifier: BSD-3-Clause
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice,
++ *this list of conditions and the following disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice,
++ * this list of conditions and the following disclaimer in the documentation
++ * and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its
++ * contributors may be used to endorse or promote products derived from
++ * this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ *ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ *LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ *CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ *SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ *INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ *CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ *ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ *POSSIBILITY OF SUCH DAMAGE.
++ *
++ **************************************************************************************************/
++/*! \file
++    \brief The heavy half of the Xe2 MoE grouped GEMM: the kernel launcher template and the five
++    weight-format families, as templates over the tile policy and the activation type.
++
++    Included only by the per-variant translation units in split/ (one or two kernels each), never
++    by the dispatch (grouped_gemm_xe2_interface.hpp). Before this split one translation unit
++    instantiated every variant and needed more than 30 GB to compile.
++*/
++#pragma once
++
++#include <torch/all.h>
++#include "csrc/utils.h"
++
++#include <cute/tensor.hpp>
++
++#include <cute/util/compat.hpp>
++#include <sycl/ext/intel/experimental/grf_size_properties.hpp>
++#include <sycl/sycl.hpp>
++
++#include "cutlass/kernel_hardware_info.h"
++#include "cutlass/platform/platform.h"
++
++#include "gemm_xe2_policy.hpp"
++#include "grouped_gemm_xe2.hpp"
++#include "grouped_gemm_xe2_launch.hpp"
++
++#pragma clang diagnostic ignored "-Wpass-failed"
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++
++namespace MoE {
++using namespace cute;
++
++// type tag to define a unique sycl kernel name
++template <
++    typename,
++    typename,
++    typename,
++    typename,
++    char,
++    char,
++    class,
++    A_DTYPE,
++    B_DTYPE>
++class GemmCuteName;
++
++template <
++    char layoutA,
++    char layoutB,
++    class policy,
++    A_DTYPE TENSOR_A_DTYPE,
++    B_DTYPE TENSOR_B_DTYPE,
++    typename ElementA,
++    typename ElementB,
++    typename ElementS,
++    typename ElementBI,
++    typename ElementD>
++void MoEGEMMLauncher(
++    sycl::queue& stream,
++    const ElementA* activations,
++    const ElementB* weights,
++    const ElementS* scales,
++    const ElementBI* bias,
++    ElementD* outputs,
++    const int gemm_n,
++    const int gemm_k,
++    const int* rows_per_expert,
++    const int num_experts,
++    const int group_size,
++    int32_t* atomic_buffer) {
++  using ElementA_non_CV = cutlass::platform::remove_cv_t<ElementA>;
++  auto op = XE_DPAS_TT<8, float, ElementA_non_CV>{};
++
++  using WGTile = typename policy::WGTile;
++  using SGLayout = typename policy::SGLayout;
++  using MMA = typename TiledMMAHelper<
++      MMA_Atom<decltype(op)>,
++      Layout<WGTile>,
++      SGLayout>::TiledMMA;
++  auto mma = MMA{};
++
++  int sm_count =
++      cutlass::KernelHardwareInfo::query_device_multiprocessor_count(0);
++  auto MaxThreadsPerWorkgroup = size(mma);
++
++  static constexpr int MaxThreadsPerSM = 512;
++
++  TORCH_CHECK(
++      MaxThreadsPerSM % MaxThreadsPerWorkgroup == 0,
++      "MaxThreadsPerSM must be divisible by MaxThreadsPerWorkgroup")
++
++  sycl::range<3> local(1, 1, MaxThreadsPerWorkgroup);
++  sycl::range<3> global(
++      1, sm_count * MaxThreadsPerSM / MaxThreadsPerWorkgroup, 1);
++
++  namespace syclex = sycl::ext::oneapi::experimental;
++  namespace intelex = sycl::ext::intel::experimental;
++
++  syclex::properties kernel_props{
++      syclex::sub_group_size<16>, intelex::grf_size<256>};
++
++  using GmemTiledCopyA = typename policy::GmemTiledCopyA;
++  using GmemTiledCopyB = typename policy::GmemTiledCopyB;
++  using GmemTiledCopyD = typename policy::GmemTiledCopyD;
++
++  stream.submit([&](sycl::handler& cgh) {
++    sycl::local_accessor<int32_t, 1> local_mem(sycl::range<1>(1), cgh);
++    cgh.parallel_for<GemmCuteName<
++        ElementA,
++        ElementB,
++        ElementS,
++        ElementD,
++        layoutA,
++        layoutB,
++        policy,
++        TENSOR_A_DTYPE,
++        TENSOR_B_DTYPE>>(
++        sycl::nd_range<3>{global * local, local}, kernel_props, [=](auto) {
++          MoE::MoEGEMM<
++              TENSOR_A_DTYPE,
++              TENSOR_B_DTYPE,
++              GmemTiledCopyA,
++              GmemTiledCopyB,
++              GmemTiledCopyD,
++              layoutA,
++              layoutB,
++              'R'>(
++              activations,
++              weights,
++              scales,
++              bias,
++              outputs,
++              mma,
++              rows_per_expert,
++              num_experts,
++              group_size,
++              gemm_n,
++              gemm_k,
++              atomic_buffer,
++              local_mem);
++        });
++  });
++}
++
++// ---- the five families -----------------------------------------------------------------------
++// Each is the body of one of the launcher macros of the original interface, with the tensors
++// already reduced to raw pointers (MoELaunchArgs). ScalarT is the activation / bias / output type.
++
++// int4 or mxfp4 weights [E, N, K/2], activations 16-bit, scales 16-bit (int4) or E8M0 bytes (mxfp4)
++template <class Policy, class ScalarT>
++void w4a16_launch(const MoELaunchArgs& a) {
++  if (a.is_int4) {
++    MoEGEMMLauncher<'R', 'C', Policy, A_DTYPE::BITS16, B_DTYPE::INT4>(
++        *a.queue,
++        static_cast<const ScalarT*>(a.A),
++        static_cast<const uint8_t*>(a.B),
++        static_cast<const ScalarT*>(a.scales),
++        static_cast<const ScalarT*>(a.bias),
++        static_cast<ScalarT*>(a.D),
++        a.N, a.K, a.rows_per_expert, a.num_experts, a.group_size, a.atomic_buffer);
++  } else if (a.is_mxfp4) {
++    MoEGEMMLauncher<'R', 'C', Policy, A_DTYPE::BITS16, B_DTYPE::MXFP4>(
++        *a.queue,
++        static_cast<const ScalarT*>(a.A),
++        static_cast<const uint8_t*>(a.B),
++        static_cast<const uint8_t*>(a.scales),
++        static_cast<const ScalarT*>(a.bias),
++        static_cast<ScalarT*>(a.D),
++        a.N, a.K, a.rows_per_expert, a.num_experts, a.group_size, a.atomic_buffer);
++  } else {
++    TORCH_CHECK(false, "w4a16 grouped gemm: weights must be int4 or mxfp4");
++  }
++}
++
++// fp8 weights (e4m3 or e5m2) [E, K, N], activations 16-bit; BD picks per-tensor / block / mx scaling,
++// ScaleT is float for the first two and E8M0 bytes for mxfp8
++template <class Policy, class ScalarT, B_DTYPE BD, class ScaleT>
++void fp8_launch(const MoELaunchArgs& a) {
++  if (a.B_dtype == c10::ScalarType::Float8_e4m3fn) {
++    MoEGEMMLauncher<'R', 'R', Policy, A_DTYPE::BITS16, BD>(
++        *a.queue,
++        static_cast<const ScalarT*>(a.A),
++        static_cast<const float_e4m3_t*>(a.B),
++        static_cast<const ScaleT*>(a.scales),
++        static_cast<const ScalarT*>(a.bias),
++        static_cast<ScalarT*>(a.D),
++        a.N, a.K, a.rows_per_expert, a.num_experts, a.group_size, a.atomic_buffer);
++  } else if (a.B_dtype == c10::ScalarType::Float8_e5m2) {
++    MoEGEMMLauncher<'R', 'R', Policy, A_DTYPE::BITS16, BD>(
++        *a.queue,
++        static_cast<const ScalarT*>(a.A),
++        static_cast<const float_e5m2_t*>(a.B),
++        static_cast<const ScaleT*>(a.scales),
++        static_cast<const ScalarT*>(a.bias),
++        static_cast<ScalarT*>(a.D),
++        a.N, a.K, a.rows_per_expert, a.num_experts, a.group_size, a.atomic_buffer);
++  } else {
++    TORCH_CHECK(false, "fp8 grouped gemm requires B in {float8_e4m3fn, float8_e5m2}");
++  }
++}
++
++// 16-bit weights [E, K, N] and activations of the same type, no scales
++template <class Policy, class ScalarT>
++void w16a16_launch(const MoELaunchArgs& a) {
++  MoEGEMMLauncher<'R', 'R', Policy, A_DTYPE::BITS16, B_DTYPE::BITS16>(
++      *a.queue,
++      static_cast<const ScalarT*>(a.A),
++      static_cast<const ScalarT*>(a.B),
++      static_cast<const ScalarT*>(a.scales),
++      static_cast<const ScalarT*>(a.bias),
++      static_cast<ScalarT*>(a.D),
++      a.N, a.K, a.rows_per_expert, a.num_experts, a.group_size, a.atomic_buffer);
++}
++
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_interface.hpp b/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_interface.hpp
+index fa289be..345233b 100644
+--- a/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_interface.hpp
++++ b/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_interface.hpp
+@@ -30,149 +30,23 @@
+  *
+  **************************************************************************************************/
+ /*! \file
+-    \brief CUTLASS Intel BMG MoE API example based on sycl-tla Group GEMM
++    \brief CUTLASS Intel BMG MoE API: argument checking and dispatch for the grouped GEMM.
+ 
++    This file no longer includes cutlass. It validates the tensors, works out the weight format
++    (the "family") and the tile policy, fills MoELaunchArgs and calls one of the launchers that the
++    translation units in split/ define (see grouped_gemm_xe2_launch.hpp). Each of those compiles one
++    or two kernels; the previous single-file form compiled all ~62 and needed over 30 GB.
+ */
+-#include <torch/all.h>
+-#include "csrc/utils.h"
+-
+-#include <cute/tensor.hpp>
+-#include <random>
+-
+-#include <cute/util/compat.hpp>
+-#include <sycl/ext/intel/experimental/grf_size_properties.hpp>
+-#include <sycl/sycl.hpp>
++#pragma once
+ 
+-#include <cute/tensor.hpp>
+-
+-#include "cutlass/kernel_hardware_info.h"
+-#include "cutlass/platform/platform.h"
+-#include "cutlass/tensor_ref.h"
+-#include "cutlass/util/GPU_Clock.hpp"
+-#include "cutlass/util/device_memory.h"
+-#include "cutlass/util/reference/device/gemm_complex.h"
+-#include "cutlass/util/reference/device/tensor_compare.h"
+-#include "cutlass/util/reference/host/tensor_fill.h"
+-
+-#include "gemm_xe2_policy.hpp"
+-#include "grouped_gemm_xe2.hpp"
++#include <ATen/xpu/XPUContext.h>
++#include <c10/xpu/XPUStream.h>
++#include <torch/all.h>
+ 
+-#pragma clang diagnostic ignored "-Wpass-failed"
+-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++#include "csrc/utils.h"
++#include "grouped_gemm_xe2_launch.hpp"
+ 
+ namespace MoE {
+-using namespace cute;
+-
+-// type tag to define a unique sycl kernel name
+-template <
+-    typename,
+-    typename,
+-    typename,
+-    typename,
+-    char,
+-    char,
+-    class,
+-    A_DTYPE,
+-    B_DTYPE>
+-class GemmCuteName;
+-
+-template <
+-    char layoutA,
+-    char layoutB,
+-    class policy,
+-    A_DTYPE TENSOR_A_DTYPE,
+-    B_DTYPE TENSOR_B_DTYPE,
+-    typename ElementA,
+-    typename ElementB,
+-    typename ElementS,
+-    typename ElementBI,
+-    typename ElementD>
+-void MoEGEMMLauncher(
+-    sycl::queue& stream,
+-    const ElementA* activations,
+-    const ElementB* weights,
+-    const ElementS* scales,
+-    const ElementBI* bias,
+-    ElementD* outputs,
+-    const int gemm_n,
+-    const int gemm_k,
+-    const int* rows_per_expert,
+-    const int num_experts,
+-    const int group_size,
+-    int32_t* atomic_buffer) {
+-  using ElementA_non_CV = cutlass::platform::remove_cv_t<ElementA>;
+-  auto op = XE_DPAS_TT<8, float, ElementA_non_CV>{};
+-
+-  using WGTile = typename policy::WGTile;
+-  using SGLayout = typename policy::SGLayout;
+-  using MMA = typename TiledMMAHelper<
+-      MMA_Atom<decltype(op)>,
+-      Layout<WGTile>,
+-      SGLayout>::TiledMMA;
+-  auto mma = MMA{};
+-
+-  int sm_count =
+-      cutlass::KernelHardwareInfo::query_device_multiprocessor_count(0);
+-  auto MaxThreadsPerWorkgroup = size(mma);
+-
+-  static constexpr int MaxThreadsPerSM = 512;
+-
+-  TORCH_CHECK(
+-      MaxThreadsPerSM % MaxThreadsPerWorkgroup == 0,
+-      "MaxThreadsPerSM must be divisible by MaxThreadsPerWorkgroup")
+-
+-  sycl::range<3> local(1, 1, MaxThreadsPerWorkgroup);
+-  sycl::range<3> global(
+-      1, sm_count * MaxThreadsPerSM / MaxThreadsPerWorkgroup, 1);
+-
+-  namespace syclex = sycl::ext::oneapi::experimental;
+-  namespace intelex = sycl::ext::intel::experimental;
+-
+-  syclex::properties kernel_props{
+-      syclex::sub_group_size<16>, intelex::grf_size<256>};
+-
+-  using GmemTiledCopyA = typename policy::GmemTiledCopyA;
+-  using GmemTiledCopyB = typename policy::GmemTiledCopyB;
+-  using GmemTiledCopyD = typename policy::GmemTiledCopyD;
+-
+-  stream.submit([&](sycl::handler& cgh) {
+-    sycl::local_accessor<int32_t, 1> local_mem(sycl::range<1>(1), cgh);
+-    cgh.parallel_for<GemmCuteName<
+-        ElementA,
+-        ElementB,
+-        ElementS,
+-        ElementD,
+-        layoutA,
+-        layoutB,
+-        policy,
+-        TENSOR_A_DTYPE,
+-        TENSOR_B_DTYPE>>(
+-        sycl::nd_range<3>{global * local, local}, kernel_props, [=](auto) {
+-          MoE::MoEGEMM<
+-              TENSOR_A_DTYPE,
+-              TENSOR_B_DTYPE,
+-              GmemTiledCopyA,
+-              GmemTiledCopyB,
+-              GmemTiledCopyD,
+-              layoutA,
+-              layoutB,
+-              'R'>(
+-              activations,
+-              weights,
+-              scales,
+-              bias,
+-              outputs,
+-              mma,
+-              rows_per_expert,
+-              num_experts,
+-              group_size,
+-              gemm_n,
+-              gemm_k,
+-              atomic_buffer,
+-              local_mem);
+-        });
+-  });
+-}
+ 
+ at::Tensor cutlass_grouped_gemm_xe2_impl(
+     at::Tensor& ptr_A,
+@@ -249,37 +123,38 @@ at::Tensor cutlass_grouped_gemm_xe2_impl(
+     TORCH_CHECK(ptr_bias->size(1) == N, "ptr_bias.size(1) must match N");
+   }
+ 
++  TORCH_CHECK(
++      A_dtype == at::kBFloat16 || A_dtype == at::kHalf,
++      "grouped gemm activations must be bfloat16 or float16");
++  const bool a_bf16 = (A_dtype == at::kBFloat16);
++
+   // Must be zeroed before kernel launch. Workgroup execution order
+   // is non-deterministic, so initializing in the definition is the most
+   // safe place to avoid any race condition as well as garbage data
+   at::Tensor atomic_buffer =
+       at::zeros({static_cast<long>(1)}, ptr_A.options().dtype(at::kInt));
+ 
+-#define MoEGEMMLauncherCallER(                                                 \
+-    LayoutA,                                                                   \
+-    LayoutB,                                                                   \
+-    Policy,                                                                    \
+-    TENSOR_A_DTYPE,                                                            \
+-    TENSOR_B_DTYPE,                                                            \
+-    ElementA,                                                                  \
+-    ElementB,                                                                  \
+-    ElementS)                                                                  \
+-  MoEGEMMLauncher<LayoutA, LayoutB, Policy, TENSOR_A_DTYPE, TENSOR_B_DTYPE>(   \
+-      dpcpp_queue,                                                             \
+-      reinterpret_cast<ElementA*>(ptr_A.data_ptr()),                           \
+-      reinterpret_cast<ElementB*>(ptr_B.data_ptr()),                           \
+-      ptr_scales.has_value()                                                   \
+-          ? reinterpret_cast<ElementS*>(ptr_scales->data_ptr())                \
+-          : static_cast<ElementS*>(nullptr),                                   \
+-      ptr_bias.has_value() ? reinterpret_cast<ElementA*>(ptr_bias->data_ptr()) \
+-                           : static_cast<ElementA*>(nullptr),                  \
+-      reinterpret_cast<ElementA*>(ptr_D.data_ptr()),                           \
+-      N,                                                                       \
+-      K,                                                                       \
+-      reinterpret_cast<int*>(rows_per_expert.data_ptr()),                      \
+-      num_experts,                                                             \
+-      group_size,                                                              \
+-      static_cast<int*>(atomic_buffer.data_ptr()));
++  MoELaunchArgs a{};
++  a.queue = &dpcpp_queue;
++  a.A = ptr_A.data_ptr();
++  a.B = ptr_B.data_ptr();
++  a.scales = nullptr;
++  a.bias = ptr_bias.has_value() ? ptr_bias->data_ptr() : nullptr;
++  a.D = ptr_D.data_ptr();
++  a.N = static_cast<int>(N);
++  a.K = static_cast<int>(K);
++  a.rows_per_expert = static_cast<const int*>(rows_per_expert.data_ptr());
++  a.num_experts = static_cast<int>(num_experts);
++  a.atomic_buffer = static_cast<int32_t*>(atomic_buffer.data_ptr());
++  a.A_dtype = ptr_A.scalar_type();
++  a.B_dtype = ptr_B.scalar_type();
++  a.is_int4 = is_B_int4;
++  a.is_mxfp4 = is_B_mxfp4;
++
++  MoEFamily family;
++  int policy;
++  // Keeps a host-side rearranged scale tensor alive until the kernel has been submitted.
++  at::Tensor scales_keep;
+ 
+   if (is_B_int4 || is_B_mxfp4) {
+     TORCH_CHECK(ptr_scales.has_value(), "w8a16 grouped gemm must have scales");
+@@ -302,72 +177,9 @@ at::Tensor cutlass_grouped_gemm_xe2_impl(
+         group_size == 32 || group_size == 64 || group_size == 128 ||
+             group_size == 256,
+         "group_size must be 32, 64, 128 or 256");
+-
+-#define W4A16LauncherCallER(policy)    \
+-  if (is_B_int4) {                     \
+-    if (A_dtype == at::kBFloat16) {    \
+-      using scalar_t = bfloat16_t;     \
+-      MoEGEMMLauncherCallER(           \
+-          'R',                         \
+-          'C',                         \
+-          policy,                      \
+-          A_DTYPE::BITS16,             \
+-          B_DTYPE::INT4,               \
+-          scalar_t,                    \
+-          uint8_t,                     \
+-          scalar_t);                   \
+-    } else if (A_dtype == at::kHalf) { \
+-      using scalar_t = half_t;         \
+-      MoEGEMMLauncherCallER(           \
+-          'R',                         \
+-          'C',                         \
+-          policy,                      \
+-          A_DTYPE::BITS16,             \
+-          B_DTYPE::INT4,               \
+-          scalar_t,                    \
+-          uint8_t,                     \
+-          scalar_t);                   \
+-    }                                  \
+-  } else if (is_B_mxfp4) {             \
+-    if (A_dtype == at::kBFloat16) {    \
+-      using scalar_t = bfloat16_t;     \
+-      MoEGEMMLauncherCallER(           \
+-          'R',                         \
+-          'C',                         \
+-          policy,                      \
+-          A_DTYPE::BITS16,             \
+-          B_DTYPE::MXFP4,              \
+-          scalar_t,                    \
+-          uint8_t,                     \
+-          uint8_t);                    \
+-    } else if (A_dtype == at::kHalf) { \
+-      using scalar_t = half_t;         \
+-      MoEGEMMLauncherCallER(           \
+-          'R',                         \
+-          'C',                         \
+-          policy,                      \
+-          A_DTYPE::BITS16,             \
+-          B_DTYPE::MXFP4,              \
+-          scalar_t,                    \
+-          uint8_t,                     \
+-          uint8_t);                    \
+-    }                                  \
+-  }
+-
+-    if (A_avg_M <= 4) {
+-      using policy = w4a16_policy_m_8;
+-      W4A16LauncherCallER(policy);
+-    } else if (A_avg_M <= 8) {
+-      using policy = w4a16_policy_m_16;
+-      W4A16LauncherCallER(policy);
+-    } else if (A_avg_M <= 128) {
+-      using policy = w4a16_policy_m_32;
+-      W4A16LauncherCallER(policy);
+-    } else {
+-      using policy = w4a16_policy;
+-      W4A16LauncherCallER(policy);
+-    }
+-#undef W4A16LauncherCallER
++    a.scales = ptr_scales->data_ptr();
++    family = MoEFamily::W4A16;
++    policy = (A_avg_M <= 4) ? 0 : (A_avg_M <= 8) ? 1 : (A_avg_M <= 128) ? 2 : 3;
+   } else if (is_B_mxfp8) {
+     TORCH_CHECK(ptr_scales.has_value(), "mxfp8 grouped gemm must have scales");
+     TORCH_CHECK(ptr_scales->is_contiguous(), "ptr_scales must be contiguous");
+@@ -382,148 +194,29 @@ at::Tensor cutlass_grouped_gemm_xe2_impl(
+ 
+     // Canonical kernel layout is [E, N, K/32] (same indexing as mxfp4 E8M0).
+     // Accept [E, K/32, N] from moe_utils / vLLM and transpose once on host.
+-    at::Tensor scales_nk = *ptr_scales;
+-    if (scales_nk.scalar_type() == at::kFloat8_e8m0fnu) {
+-      scales_nk = scales_nk.view(at::kByte);
++    scales_keep = *ptr_scales;
++    if (scales_keep.scalar_type() == at::kFloat8_e8m0fnu) {
++      scales_keep = scales_keep.view(at::kByte);
+     }
+-    if (scales_nk.size(1) == (K / 32) && scales_nk.size(2) == N) {
+-      scales_nk = scales_nk.transpose(1, 2).contiguous();
++    if (scales_keep.size(1) == (K / 32) && scales_keep.size(2) == N) {
++      scales_keep = scales_keep.transpose(1, 2).contiguous();
+     }
+     TORCH_CHECK(
+-        scales_nk.size(1) == N && scales_nk.size(2) == (K / 32),
++        scales_keep.size(1) == N && scales_keep.size(2) == (K / 32),
+         "mxfp8 scales must be [E, N, K/32] after layout normalize; got [",
+-        scales_nk.size(0),
++        scales_keep.size(0),
+         ", ",
+-        scales_nk.size(1),
++        scales_keep.size(1),
+         ", ",
+-        scales_nk.size(2),
++        scales_keep.size(2),
+         "] with N=",
+         N,
+         " K=",
+         K);
+     group_size = 32;
+-
+-    // Rebind ptr_scales for the launcher macro below.
+-    // MoEGEMMLauncherCallER reads ptr_scales->data_ptr().
+-    c10::optional<at::Tensor> scales_opt = scales_nk;
+-    const c10::optional<at::Tensor>& ptr_scales_mx = scales_opt;
+-#undef MoEGEMMLauncherCallER
+-#define MoEGEMMLauncherCallER(                                                 \
+-    LayoutA,                                                                   \
+-    LayoutB,                                                                   \
+-    Policy,                                                                    \
+-    TENSOR_A_DTYPE,                                                            \
+-    TENSOR_B_DTYPE,                                                            \
+-    ElementA,                                                                  \
+-    ElementB,                                                                  \
+-    ElementS)                                                                  \
+-  MoEGEMMLauncher<LayoutA, LayoutB, Policy, TENSOR_A_DTYPE, TENSOR_B_DTYPE>(   \
+-      dpcpp_queue,                                                             \
+-      reinterpret_cast<ElementA*>(ptr_A.data_ptr()),                           \
+-      reinterpret_cast<ElementB*>(ptr_B.data_ptr()),                           \
+-      ptr_scales_mx.has_value()                                                \
+-          ? reinterpret_cast<ElementS*>(ptr_scales_mx->data_ptr())             \
+-          : static_cast<ElementS*>(nullptr),                                   \
+-      ptr_bias.has_value() ? reinterpret_cast<ElementA*>(ptr_bias->data_ptr()) \
+-                           : static_cast<ElementA*>(nullptr),                  \
+-      reinterpret_cast<ElementA*>(ptr_D.data_ptr()),                           \
+-      N,                                                                       \
+-      K,                                                                       \
+-      reinterpret_cast<int*>(rows_per_expert.data_ptr()),                      \
+-      num_experts,                                                             \
+-      group_size,                                                              \
+-      static_cast<int*>(atomic_buffer.data_ptr()));
+-
+-#define W8MXFP8LauncherCallER(policy)                                     \
+-  if (B_dtype == at::kFloat8_e4m3fn && A_dtype == at::kHalf) {            \
+-    using scalar_t = half_t;                                              \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::MXFP8,                                                   \
+-        scalar_t,                                                         \
+-        float_e4m3_t,                                                     \
+-        uint8_t);                                                         \
+-  } else if (B_dtype == at::kFloat8_e5m2 && A_dtype == at::kHalf) {       \
+-    using scalar_t = half_t;                                              \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::MXFP8,                                                   \
+-        scalar_t,                                                         \
+-        float_e5m2_t,                                                     \
+-        uint8_t);                                                         \
+-  } else if (B_dtype == at::kFloat8_e4m3fn && A_dtype == at::kBFloat16) { \
+-    using scalar_t = bfloat16_t;                                          \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::MXFP8,                                                   \
+-        scalar_t,                                                         \
+-        float_e4m3_t,                                                     \
+-        uint8_t);                                                         \
+-  } else if (B_dtype == at::kFloat8_e5m2 && A_dtype == at::kBFloat16) {   \
+-    using scalar_t = bfloat16_t;                                          \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::MXFP8,                                                   \
+-        scalar_t,                                                         \
+-        float_e5m2_t,                                                     \
+-        uint8_t);                                                         \
+-  } else {                                                                \
+-    TORCH_CHECK(                                                          \
+-        false,                                                            \
+-        "mxfp8 grouped gemm requires A in {fp16,bf16} and B in "          \
+-        "{float8_e4m3fn, float8_e5m2}");                                  \
+-  }
+-
+-    if (A_avg_M <= 8) {
+-      using policy = w8a16_policy_m_16;
+-      W8MXFP8LauncherCallER(policy);
+-    } else if (A_avg_M <= 32) {
+-      using policy = w8a16_policy_m_32;
+-      W8MXFP8LauncherCallER(policy);
+-    } else {
+-      using policy = w8a16_policy;
+-      W8MXFP8LauncherCallER(policy);
+-    }
+-#undef W8MXFP8LauncherCallER
+-// Restore the default launcher macro for subsequent branches.
+-#undef MoEGEMMLauncherCallER
+-#define MoEGEMMLauncherCallER(                                                 \
+-    LayoutA,                                                                   \
+-    LayoutB,                                                                   \
+-    Policy,                                                                    \
+-    TENSOR_A_DTYPE,                                                            \
+-    TENSOR_B_DTYPE,                                                            \
+-    ElementA,                                                                  \
+-    ElementB,                                                                  \
+-    ElementS)                                                                  \
+-  MoEGEMMLauncher<LayoutA, LayoutB, Policy, TENSOR_A_DTYPE, TENSOR_B_DTYPE>(   \
+-      dpcpp_queue,                                                             \
+-      reinterpret_cast<ElementA*>(ptr_A.data_ptr()),                           \
+-      reinterpret_cast<ElementB*>(ptr_B.data_ptr()),                           \
+-      ptr_scales.has_value()                                                   \
+-          ? reinterpret_cast<ElementS*>(ptr_scales->data_ptr())                \
+-          : static_cast<ElementS*>(nullptr),                                   \
+-      ptr_bias.has_value() ? reinterpret_cast<ElementA*>(ptr_bias->data_ptr()) \
+-                           : static_cast<ElementA*>(nullptr),                  \
+-      reinterpret_cast<ElementA*>(ptr_D.data_ptr()),                           \
+-      N,                                                                       \
+-      K,                                                                       \
+-      reinterpret_cast<int*>(rows_per_expert.data_ptr()),                      \
+-      num_experts,                                                             \
+-      group_size,                                                              \
+-      static_cast<int*>(atomic_buffer.data_ptr()));
++    a.scales = scales_keep.data_ptr();
++    family = MoEFamily::MXFP8;
++    policy = (A_avg_M <= 8) ? 0 : (A_avg_M <= 32) ? 1 : 2;
+   } else if (is_B_block_fp8) {
+     TORCH_CHECK(
+         ptr_scales.has_value(), "block-fp8 grouped gemm must have scales");
+@@ -551,70 +244,9 @@ at::Tensor cutlass_grouped_gemm_xe2_impl(
+     TORCH_CHECK(
+         ptr_scales->dtype() == at::kFloat, "block-fp8 scales must be float32");
+     group_size = 128;
+-
+-#define W8BLOCKFP8LauncherCallER(policy)                                  \
+-  if (B_dtype == at::kFloat8_e4m3fn && A_dtype == at::kHalf) {            \
+-    using scalar_t = half_t;                                              \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::BLOCK_FP8,                                               \
+-        scalar_t,                                                         \
+-        float_e4m3_t,                                                     \
+-        float);                                                           \
+-  } else if (B_dtype == at::kFloat8_e5m2 && A_dtype == at::kHalf) {       \
+-    using scalar_t = half_t;                                              \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::BLOCK_FP8,                                               \
+-        scalar_t,                                                         \
+-        float_e5m2_t,                                                     \
+-        float);                                                           \
+-  } else if (B_dtype == at::kFloat8_e4m3fn && A_dtype == at::kBFloat16) { \
+-    using scalar_t = bfloat16_t;                                          \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::BLOCK_FP8,                                               \
+-        scalar_t,                                                         \
+-        float_e4m3_t,                                                     \
+-        float);                                                           \
+-  } else if (B_dtype == at::kFloat8_e5m2 && A_dtype == at::kBFloat16) {   \
+-    using scalar_t = bfloat16_t;                                          \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::BLOCK_FP8,                                               \
+-        scalar_t,                                                         \
+-        float_e5m2_t,                                                     \
+-        float);                                                           \
+-  } else {                                                                \
+-    TORCH_CHECK(                                                          \
+-        false,                                                            \
+-        "block-fp8 grouped gemm requires A in {fp16,bf16} and B in "      \
+-        "{float8_e4m3fn, float8_e5m2}");                                  \
+-  }
+-
+-    if (A_avg_M <= 8) {
+-      using policy = w8a16_policy_m_16;
+-      W8BLOCKFP8LauncherCallER(policy);
+-    } else if (A_avg_M <= 32) {
+-      using policy = w8a16_policy_m_32;
+-      W8BLOCKFP8LauncherCallER(policy);
+-    } else {
+-      using policy = w8a16_policy;
+-      W8BLOCKFP8LauncherCallER(policy);
+-    }
+-#undef W8BLOCKFP8LauncherCallER
++    a.scales = ptr_scales->data_ptr();
++    family = MoEFamily::BLOCK_FP8;
++    policy = (A_avg_M <= 8) ? 0 : (A_avg_M <= 32) ? 1 : 2;
+   } else if (is_weight_fp8) {
+     TORCH_CHECK(ptr_scales.has_value(), "w8a16 grouped gemm must have scales");
+     TORCH_CHECK(ptr_scales->is_contiguous(), "ptr_scales must be contiguous");
+@@ -624,115 +256,31 @@ at::Tensor cutlass_grouped_gemm_xe2_impl(
+         ptr_scales->size(0) == num_experts,
+         "ptr_scales.size(0) of fp8 must match num_experts");
+     TORCH_CHECK(ptr_scales->dtype() == at::kFloat, "ptr_scales must be float");
+-
+-#define W8A16LauncherCallER(policy)                                       \
+-  if (B_dtype == at::kFloat8_e4m3fn && A_dtype == at::kHalf) {            \
+-    using scalar_t = half_t;                                              \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::PER_TENSOR_FP8,                                          \
+-        scalar_t,                                                         \
+-        float_e4m3_t,                                                     \
+-        float);                                                           \
+-  } else if (B_dtype == at::kFloat8_e5m2 && A_dtype == at::kHalf) {       \
+-    using scalar_t = half_t;                                              \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::PER_TENSOR_FP8,                                          \
+-        scalar_t,                                                         \
+-        float_e5m2_t,                                                     \
+-        float);                                                           \
+-  } else if (B_dtype == at::kFloat8_e4m3fn && A_dtype == at::kBFloat16) { \
+-    using scalar_t = bfloat16_t;                                          \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::PER_TENSOR_FP8,                                          \
+-        scalar_t,                                                         \
+-        float_e4m3_t,                                                     \
+-        float);                                                           \
+-  } else if (B_dtype == at::kFloat8_e5m2 && A_dtype == at::kBFloat16) {   \
+-    using scalar_t = bfloat16_t;                                          \
+-    MoEGEMMLauncherCallER(                                                \
+-        'R',                                                              \
+-        'R',                                                              \
+-        policy,                                                           \
+-        A_DTYPE::BITS16,                                                  \
+-        B_DTYPE::PER_TENSOR_FP8,                                          \
+-        scalar_t,                                                         \
+-        float_e5m2_t,                                                     \
+-        float);                                                           \
+-  }
+-
+-    if (A_avg_M <= 8) {
+-      using policy = w8a16_policy_m_16;
+-      W8A16LauncherCallER(policy);
+-    } else if (A_avg_M <= 32) {
+-      using policy = w8a16_policy_m_32;
+-      W8A16LauncherCallER(policy);
+-    } else {
+-      using policy = w8a16_policy;
+-      W8A16LauncherCallER(policy);
+-    }
+-#undef W8A16LauncherCallER
++    a.scales = ptr_scales->data_ptr();
++    family = MoEFamily::FP8;
++    policy = (A_avg_M <= 8) ? 0 : (A_avg_M <= 32) ? 1 : 2;
+   } else {
+     TORCH_CHECK(
+         !ptr_scales.has_value(), "w16a16 grouped gemm must not have scales");
+-
+-#define W16A16LauncherCallER(policy) \
+-  if (A_dtype == at::kBFloat16) {    \
+-    using scalar_t = bfloat16_t;     \
+-    MoEGEMMLauncherCallER(           \
+-        'R',                         \
+-        'R',                         \
+-        policy,                      \
+-        A_DTYPE::BITS16,             \
+-        B_DTYPE::BITS16,             \
+-        scalar_t,                    \
+-        scalar_t,                    \
+-        scalar_t);                   \
+-  } else if (A_dtype == at::kHalf) { \
+-    using scalar_t = half_t;         \
+-    MoEGEMMLauncherCallER(           \
+-        'R',                         \
+-        'R',                         \
+-        policy,                      \
+-        A_DTYPE::BITS16,             \
+-        B_DTYPE::BITS16,             \
+-        scalar_t,                    \
+-        scalar_t,                    \
+-        scalar_t);                   \
+-  }
+-
++    TORCH_CHECK(
++        B_dtype == A_dtype,
++        "w16a16 grouped gemm: weights and activations must share a dtype");
++    family = MoEFamily::W16A16;
+     if (A_avg_M <= 8) {
+-      using policy = w16a16_policy_m_16;
+-      W16A16LauncherCallER(policy);
++      policy = 0;  // m_16
+     } else if (A_avg_M <= 16) {
+-      using policy = w16a16_policy_m_32;
+-      W16A16LauncherCallER(policy);
++      policy = 1;  // m_32
++    } else if (B_N <= 64) {
++      policy = 2;  // n_64
++    } else if (B_N <= 512) {
++      policy = 3;  // n_128
+     } else {
+-      if (B_N <= 64) {
+-        using policy = w16a16_policy_n_64;
+-        W16A16LauncherCallER(policy);
+-      } else if (B_N <= 512) {
+-        using policy = w16a16_policy_n_128;
+-        W16A16LauncherCallER(policy);
+-      } else {
+-        using policy = w16a16_policy;
+-        W16A16LauncherCallER(policy);
+-      }
++      policy = 4;  // full tile
+     }
+-#undef W16A16LauncherCallER
+   }
+-#undef MoEGEMMLauncherCallER
++  a.group_size = group_size;
++  select_launcher(family, policy, a_bf16)(a);
+   return ptr_D;
+ }
++
+ }  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_launch.hpp b/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_launch.hpp
+new file mode 100644
+index 0000000..f8ba666
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/grouped_gemm_xe2_launch.hpp
+@@ -0,0 +1,74 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++#pragma once
++// Light interface between the MoE grouped-GEMM dispatch (grouped_gemm_xe2_interface.hpp, no cutlass includes) and the
++// per-variant translation units in split/ (each includes grouped_gemm_xe2_families.hpp, the heavy part).
++#include <cstdint>
++#include <sycl/sycl.hpp>
++#include <c10/core/ScalarType.h>
++
++namespace MoE {
++
++struct MoELaunchArgs {
++  sycl::queue* queue;
++  const void* A;              // activations [Total_M, K]
++  const void* B;              // weights, layout per family
++  const void* scales;         // nullptr when the family has none
++  const void* bias;           // nullptr when absent, else [num_experts, N] in the activation type
++  void* D;                    // outputs [Total_M, N] in the activation type
++  int N;
++  int K;
++  const int* rows_per_expert;
++  int num_experts;
++  int group_size;
++  int32_t* atomic_buffer;     // zeroed [1] int32 work counter
++  c10::ScalarType A_dtype;
++  c10::ScalarType B_dtype;
++  bool is_int4;               // w4a16 family only: int4 weights (else mxfp4)
++  bool is_mxfp4;
++};
++
++enum class MoEFamily { W4A16, MXFP8, BLOCK_FP8, FP8, W16A16 };
++
++using MoELaunchFn = void (*)(const MoELaunchArgs&);
++
++// policy index: W4A16 {m8, m16, m32, full}; MXFP8/BLOCK_FP8/FP8 {m16, m32, full}; W16A16 {m16, m32, n64, n128, full}
++MoELaunchFn select_launcher(MoEFamily family, int policy, bool a_bf16);
++
++void launch_w4a16_m8_half(const MoELaunchArgs& a);
++void launch_w4a16_m8_bf16(const MoELaunchArgs& a);
++void launch_w4a16_m16_half(const MoELaunchArgs& a);
++void launch_w4a16_m16_bf16(const MoELaunchArgs& a);
++void launch_w4a16_m32_half(const MoELaunchArgs& a);
++void launch_w4a16_m32_bf16(const MoELaunchArgs& a);
++void launch_w4a16_full_half(const MoELaunchArgs& a);
++void launch_w4a16_full_bf16(const MoELaunchArgs& a);
++void launch_mxfp8_m16_half(const MoELaunchArgs& a);
++void launch_mxfp8_m16_bf16(const MoELaunchArgs& a);
++void launch_mxfp8_m32_half(const MoELaunchArgs& a);
++void launch_mxfp8_m32_bf16(const MoELaunchArgs& a);
++void launch_mxfp8_full_half(const MoELaunchArgs& a);
++void launch_mxfp8_full_bf16(const MoELaunchArgs& a);
++void launch_blockfp8_m16_half(const MoELaunchArgs& a);
++void launch_blockfp8_m16_bf16(const MoELaunchArgs& a);
++void launch_blockfp8_m32_half(const MoELaunchArgs& a);
++void launch_blockfp8_m32_bf16(const MoELaunchArgs& a);
++void launch_blockfp8_full_half(const MoELaunchArgs& a);
++void launch_blockfp8_full_bf16(const MoELaunchArgs& a);
++void launch_fp8_m16_half(const MoELaunchArgs& a);
++void launch_fp8_m16_bf16(const MoELaunchArgs& a);
++void launch_fp8_m32_half(const MoELaunchArgs& a);
++void launch_fp8_m32_bf16(const MoELaunchArgs& a);
++void launch_fp8_full_half(const MoELaunchArgs& a);
++void launch_fp8_full_bf16(const MoELaunchArgs& a);
++void launch_w16a16_m16_half(const MoELaunchArgs& a);
++void launch_w16a16_m16_bf16(const MoELaunchArgs& a);
++void launch_w16a16_m32_half(const MoELaunchArgs& a);
++void launch_w16a16_m32_bf16(const MoELaunchArgs& a);
++void launch_w16a16_n64_half(const MoELaunchArgs& a);
++void launch_w16a16_n64_bf16(const MoELaunchArgs& a);
++void launch_w16a16_n128_half(const MoELaunchArgs& a);
++void launch_w16a16_n128_bf16(const MoELaunchArgs& a);
++void launch_w16a16_full_half(const MoELaunchArgs& a);
++void launch_w16a16_full_bf16(const MoELaunchArgs& a);
++
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_bf16.cpp
+new file mode 100644
+index 0000000..15a2237
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_blockfp8_full_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy, bfloat16_t, B_DTYPE::BLOCK_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_half.cpp
+new file mode 100644
+index 0000000..7f79c45
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_full_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_blockfp8_full_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy, half_t, B_DTYPE::BLOCK_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_bf16.cpp
+new file mode 100644
+index 0000000..ed6ceb4
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_blockfp8_m16_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_16, bfloat16_t, B_DTYPE::BLOCK_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_half.cpp
+new file mode 100644
+index 0000000..620d962
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m16_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_blockfp8_m16_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_16, half_t, B_DTYPE::BLOCK_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_bf16.cpp
+new file mode 100644
+index 0000000..062d43d
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_blockfp8_m32_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_32, bfloat16_t, B_DTYPE::BLOCK_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_half.cpp
+new file mode 100644
+index 0000000..d5919f3
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_blockfp8_m32_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_blockfp8_m32_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_32, half_t, B_DTYPE::BLOCK_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_bf16.cpp
+new file mode 100644
+index 0000000..11caf05
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_fp8_full_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy, bfloat16_t, B_DTYPE::PER_TENSOR_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_half.cpp
+new file mode 100644
+index 0000000..1a5940e
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_full_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_fp8_full_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy, half_t, B_DTYPE::PER_TENSOR_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_bf16.cpp
+new file mode 100644
+index 0000000..96ff453
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_fp8_m16_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_16, bfloat16_t, B_DTYPE::PER_TENSOR_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_half.cpp
+new file mode 100644
+index 0000000..54b86cf
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m16_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_fp8_m16_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_16, half_t, B_DTYPE::PER_TENSOR_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_bf16.cpp
+new file mode 100644
+index 0000000..3637f33
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_fp8_m32_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_32, bfloat16_t, B_DTYPE::PER_TENSOR_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_half.cpp
+new file mode 100644
+index 0000000..276bbdc
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_fp8_m32_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_fp8_m32_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_32, half_t, B_DTYPE::PER_TENSOR_FP8, float>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_bf16.cpp
+new file mode 100644
+index 0000000..6406202
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_mxfp8_full_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy, bfloat16_t, B_DTYPE::MXFP8, uint8_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_half.cpp
+new file mode 100644
+index 0000000..1d01c07
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_full_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_mxfp8_full_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy, half_t, B_DTYPE::MXFP8, uint8_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_bf16.cpp
+new file mode 100644
+index 0000000..4cae5cf
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_mxfp8_m16_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_16, bfloat16_t, B_DTYPE::MXFP8, uint8_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_half.cpp
+new file mode 100644
+index 0000000..fd16c0d
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m16_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_mxfp8_m16_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_16, half_t, B_DTYPE::MXFP8, uint8_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_bf16.cpp
+new file mode 100644
+index 0000000..e74db5d
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_mxfp8_m32_bf16(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_32, bfloat16_t, B_DTYPE::MXFP8, uint8_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_half.cpp
+new file mode 100644
+index 0000000..0b1db75
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_mxfp8_m32_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_mxfp8_m32_half(const MoELaunchArgs& a) { fp8_launch<w8a16_policy_m_32, half_t, B_DTYPE::MXFP8, uint8_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_bf16.cpp
+new file mode 100644
+index 0000000..5fa9a2e
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_full_bf16(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_half.cpp
+new file mode 100644
+index 0000000..7fd87e8
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_full_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_full_half(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_bf16.cpp
+new file mode 100644
+index 0000000..af0db18
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_m16_bf16(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_m_16, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_half.cpp
+new file mode 100644
+index 0000000..0368981
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m16_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_m16_half(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_m_16, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_bf16.cpp
+new file mode 100644
+index 0000000..b20b97b
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_m32_bf16(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_m_32, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_half.cpp
+new file mode 100644
+index 0000000..ddadb83
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_m32_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_m32_half(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_m_32, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_bf16.cpp
+new file mode 100644
+index 0000000..c6740c0
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_n128_bf16(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_n_128, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_half.cpp
+new file mode 100644
+index 0000000..f85e50e
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n128_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_n128_half(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_n_128, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_bf16.cpp
+new file mode 100644
+index 0000000..436a8ec
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_n64_bf16(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_n_64, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_half.cpp
+new file mode 100644
+index 0000000..ad41898
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w16a16_n64_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w16a16_n64_half(const MoELaunchArgs& a) { w16a16_launch<w16a16_policy_n_64, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_bf16.cpp
+new file mode 100644
+index 0000000..4109c92
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_full_bf16(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_half.cpp
+new file mode 100644
+index 0000000..6f960ef
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_full_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_full_half(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_bf16.cpp
+new file mode 100644
+index 0000000..96777b4
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_m16_bf16(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy_m_16, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_half.cpp
+new file mode 100644
+index 0000000..2b3de1a
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m16_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_m16_half(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy_m_16, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_bf16.cpp
+new file mode 100644
+index 0000000..0965525
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_m32_bf16(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy_m_32, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_half.cpp
+new file mode 100644
+index 0000000..7857c3f
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m32_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_m32_half(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy_m_32, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_bf16.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_bf16.cpp
+new file mode 100644
+index 0000000..7faab65
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_bf16.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_m8_bf16(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy_m_8, bfloat16_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_half.cpp b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_half.cpp
+new file mode 100644
+index 0000000..12b231b
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/launch_w4a16_m8_half.cpp
+@@ -0,0 +1,7 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++// One MoE grouped-GEMM variant per translation unit so a 32 GB machine can compile it.
++#include "../grouped_gemm_xe2_families.hpp"
++
++namespace MoE {
++void launch_w4a16_m8_half(const MoELaunchArgs& a) { w4a16_launch<w4a16_policy_m_8, half_t>(a); }
++}  // namespace MoE
+diff --git a/csrc/xpu/grouped_gemm/xe_2/split/select.cpp b/csrc/xpu/grouped_gemm/xe_2/split/select.cpp
+new file mode 100644
+index 0000000..86f11e2
+--- /dev/null
++++ b/csrc/xpu/grouped_gemm/xe_2/split/select.cpp
+@@ -0,0 +1,58 @@
++// Generated by scripts/vllm-xpu-windows/kernels/gen-moe-split.input.py - edit the generator, not this file.
++#include <c10/util/Exception.h>
++#include "../grouped_gemm_xe2_launch.hpp"
++
++namespace MoE {
++
++MoELaunchFn select_launcher(MoEFamily family, int policy, bool a_bf16) {
++  const int t = a_bf16 ? 1 : 0;
++  switch (family) {
++    case MoEFamily::W4A16: {
++      static const MoELaunchFn table[4][2] = {
++        {launch_w4a16_m8_half, launch_w4a16_m8_bf16},
++        {launch_w4a16_m16_half, launch_w4a16_m16_bf16},
++        {launch_w4a16_m32_half, launch_w4a16_m32_bf16},
++        {launch_w4a16_full_half, launch_w4a16_full_bf16}};
++      TORCH_CHECK(0 <= policy && policy < 4, "MoE W4A16: bad policy index ", policy);
++      return table[policy][t];
++    }
++    case MoEFamily::MXFP8: {
++      static const MoELaunchFn table[3][2] = {
++        {launch_mxfp8_m16_half, launch_mxfp8_m16_bf16},
++        {launch_mxfp8_m32_half, launch_mxfp8_m32_bf16},
++        {launch_mxfp8_full_half, launch_mxfp8_full_bf16}};
++      TORCH_CHECK(0 <= policy && policy < 3, "MoE MXFP8: bad policy index ", policy);
++      return table[policy][t];
++    }
++    case MoEFamily::BLOCK_FP8: {
++      static const MoELaunchFn table[3][2] = {
++        {launch_blockfp8_m16_half, launch_blockfp8_m16_bf16},
++        {launch_blockfp8_m32_half, launch_blockfp8_m32_bf16},
++        {launch_blockfp8_full_half, launch_blockfp8_full_bf16}};
++      TORCH_CHECK(0 <= policy && policy < 3, "MoE BLOCK_FP8: bad policy index ", policy);
++      return table[policy][t];
++    }
++    case MoEFamily::FP8: {
++      static const MoELaunchFn table[3][2] = {
++        {launch_fp8_m16_half, launch_fp8_m16_bf16},
++        {launch_fp8_m32_half, launch_fp8_m32_bf16},
++        {launch_fp8_full_half, launch_fp8_full_bf16}};
++      TORCH_CHECK(0 <= policy && policy < 3, "MoE FP8: bad policy index ", policy);
++      return table[policy][t];
++    }
++    case MoEFamily::W16A16: {
++      static const MoELaunchFn table[5][2] = {
++        {launch_w16a16_m16_half, launch_w16a16_m16_bf16},
++        {launch_w16a16_m32_half, launch_w16a16_m32_bf16},
++        {launch_w16a16_n64_half, launch_w16a16_n64_bf16},
++        {launch_w16a16_n128_half, launch_w16a16_n128_bf16},
++        {launch_w16a16_full_half, launch_w16a16_full_bf16}};
++      TORCH_CHECK(0 <= policy && policy < 5, "MoE W16A16: bad policy index ", policy);
++      return table[policy][t];
++    }
++  }
++  TORCH_CHECK(false, "MoE grouped gemm: unknown family");
++  return nullptr;
++}
++
++}  // namespace MoE
+-- 
+2.55.0.windows.3
+
