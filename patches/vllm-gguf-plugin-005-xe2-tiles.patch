@@ -1,6 +1,28 @@
+--- a/vllm_gguf_plugin/triton/fused_moe/k_quant/q4_k.py
++++ b/vllm_gguf_plugin/triton/fused_moe/k_quant/q4_k.py
+@@ -45,7 +45,7 @@
+     offs_output, offs_token, token_mask = load_moe_token_info(
+         sorted_token_ids_ptr, pid_m, top_k, num_valid_tokens, BLOCK_M=BLOCK_M
+     )
+-    expert = tl.load(expert_ids_ptr + pid_m)
++    expert = tl.load(expert_ids_ptr + pid_m).to(tl.int64)
+     if expert < 0:
+         return
+ 
+--- a/vllm_gguf_plugin/triton/fused_moe/k_quant/q6_k.py
++++ b/vllm_gguf_plugin/triton/fused_moe/k_quant/q6_k.py
+@@ -45,7 +45,7 @@
+     offs_output, offs_token, token_mask = load_moe_token_info(
+         sorted_token_ids_ptr, pid_m, top_k, num_valid_tokens, BLOCK_M=BLOCK_M
+     )
+-    expert = tl.load(expert_ids_ptr + pid_m)
++    expert = tl.load(expert_ids_ptr + pid_m).to(tl.int64)
+     if expert < 0:
+         return
+ 
 --- a/vllm_gguf_plugin/triton/fused_moe/utils.py
 +++ b/vllm_gguf_plugin/triton/fused_moe/utils.py
-@@ -261,6 +261,19 @@ def run_triton_fused_moe_kernel(
+@@ -271,6 +271,22 @@
  
      out = torch.zeros((num_valid_tokens, row), device=X.device, dtype=X.dtype)
  
@@ -12,17 +34,20 @@
 +    ):
 +        if int(quant_type) == GGML_TYPE_Q6_K:
 +            block_n = 16
-+            num_warps = 1
++            num_warps = 2 if top_k >= 2 else 1
++        elif int(quant_type) == GGML_TYPE_Q4_K:
++            block_n = 16
++            num_warps = 2 if tokens >= 8 else 1
 +        else:
 +            block_n = 32
 +            num_warps = 2
 +
      # Use expert_ids.shape[0] (CPU-known) for grid sizing instead of
-     # num_tokens_post_padded.item() to avoid GPU->CPU sync during CUDA graph
+     # num_tokens_post_padded.item() to avoid GPU→CPU sync during CUDA graph
      # capture. The kernel safely handles extra blocks via expert < 0 checks
 --- a/vllm_gguf_plugin/triton/gemm/utils.py
 +++ b/vllm_gguf_plugin/triton/gemm/utils.py
-@@ -286,9 +286,21 @@ def run_triton_kernel(
+@@ -277,9 +277,24 @@
      W, X_2d, X_shape, num_k_blocks = _validate_args(W, X, row, quant_type)
      Y_2d = torch.empty((X_2d.shape[0], row), device=X.device, dtype=X.dtype)
  
@@ -33,7 +58,10 @@
 +        block_m = 4
 +        if int(quant_type) == GGML_TYPE_Q6_K:
 +            block_n = 16
-+            num_warps = 1
++            num_warps = 1 if row >= 32768 else 2
++        elif int(quant_type) == GGML_TYPE_Q4_K:
++            block_n = 16
++            num_warps = 1 if row >= 16384 else 2
 +        else:
 +            block_n = 32
 +            num_warps = 2
@@ -46,7 +74,7 @@
      )
  
      kernel[grid](
-@@ -304,10 +316,10 @@ def run_triton_kernel(
+@@ -295,10 +310,10 @@
          Y_2d.stride(0),
          Y_2d.stride(1),
          *extra_args,

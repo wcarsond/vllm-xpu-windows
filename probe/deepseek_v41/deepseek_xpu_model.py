@@ -79,15 +79,19 @@ class PagedModel:
         if token < 0 or token >= vocab:
             raise ValueError("Token ID is outside the vocabulary")
         try:
+            engram_by_layer = {
+                layer_id: self.hash.hash_token(token, self.history, layer_id)
+                for layer_id in self.hash.layer_ids
+            }
+            prefetch_engram = getattr(self.pager, "prefetch_engram_rows", None)
+            if prefetch_engram is not None and engram_by_layer:
+                prefetch_engram([r for rows in engram_by_layer.values() for r in rows])
             with torch.xpu.device(self.device.index):
                 residual = embed_token(self.pager, token, self.device, dtype=self.dtype)
                 previous = None
                 self.sources.begin(self.position)
                 for layer, attention in enumerate(self.attention):
-                    engram_rows = (
-                        self.hash.hash_token(token, self.history, layer)
-                        if layer in self.hash.layer_ids else None
-                    )
+                    engram_rows = engram_by_layer.get(layer)
                     resolve = (
                         partial(self.sources.resolve, layer)
                         if self.sources.layout.ratios[layer] else None

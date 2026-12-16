@@ -77,6 +77,10 @@ def output_hidden(
         else torch.from_numpy(pager.read_f32_tensor("output_norm.weight")).to(residual.device)
     )
     with torch.xpu.device(residual.device.index):
+        if getattr(pager, "expert_backend", "auto") == "triton":
+            from deepseek_triton_moe_fast import fast_mhc_output_norm
+
+            return fast_mhc_output_norm(residual, final_mix, weight, epsilon)
         hidden = (final_mix.unsqueeze(-1) * residual.float()).sum(dim=1).to(residual.dtype)
         return _normalize(hidden, weight, epsilon)
 

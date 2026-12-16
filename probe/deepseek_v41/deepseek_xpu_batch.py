@@ -140,6 +140,8 @@ class PagedBatch:
                 for token in token_ids[offset : offset + count]:
                     results.append(model.forward(index(token), project_logits=False))
                 offset += count
+            if len(results) == 1:
+                return results[0]
             return torch.cat(results, dim=0)
         except BaseException:
             # A failed batch may have advanced earlier requests without producing output.

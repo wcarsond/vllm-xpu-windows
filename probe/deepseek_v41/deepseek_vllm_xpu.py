@@ -227,6 +227,7 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             vram_bytes = int(vram_raw)
         if vram_bytes < 0:
             raise ValueError("DEEPSEEK_VRAM_CACHE_BYTES cannot be negative")
+        three_way_manifest = os.environ.get("DEEPSEEK_3WAY_MANIFEST") or None
         if vram_bytes > 0:
             self.pager.vram_cache = VRAMWeightCache(
                 self.pager,
@@ -235,6 +236,7 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
                 min_vram_free_bytes=min_vram_free,
                 min_commit_bytes=min_commit,
                 min_physical_bytes=min_physical,
+                skip_tier1=(three_way_manifest is not None),
             )
 
         expert_cursors = int(os.environ.get("DEEPSEEK_EXPERT_CURSORS", "0"))
@@ -242,7 +244,33 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             raise ValueError("DEEPSEEK_EXPERT_CURSORS cannot be negative")
         if pool_bytes and expert_cursors:
             raise ValueError("DEEPSEEK_EXPERT_POOL_BYTES and DEEPSEEK_EXPERT_CURSORS are mutually exclusive")
-        if pool_bytes:
+        if three_way_manifest is not None:
+            from deepseek_rog_client import RogMoEClient
+            from deepseek_shard_lru import ShardExpertTier
+
+            dense_used = 0 if self.pager.vram_cache is None else self.pager.vram_cache.used_bytes
+            rem_vram = max(0, vram_bytes - dense_used)
+            ram_lru_bytes = int(os.environ.get("DEEPSEEK_RAM_LRU_BYTES", "0"))
+            cursors_per_shard = max(1, expert_cursors or 2)
+            self.pager.shard_tier = ShardExpertTier(
+                self.pager,
+                three_way_manifest,
+                vram_cache=self.pager.vram_cache,
+                vram_budget_bytes=rem_vram,
+                ram_lru_bytes=ram_lru_bytes,
+                min_vram_free_bytes=min_vram_free,
+                min_commit_bytes=min_commit,
+                min_physical_bytes=min_physical,
+                cursors_per_shard=cursors_per_shard,
+            )
+            rog_endpoint = os.environ.get("DEEPSEEK_ROG_ENDPOINT") or None
+            if rog_endpoint:
+                rog_key = os.environ.get("DEEPSEEK_ROG_KEY_FILE") or None
+                hidden_sz = int(self.pager.reader.fields["deepseek41.embedding_length"].contents())
+                self.pager.rog_client = RogMoEClient(
+                    rog_endpoint, hidden_size=hidden_sz, key_path=rog_key
+                )
+        elif pool_bytes:
             layers = int(self.pager.reader.fields["deepseek41.block_count"].contents())
             self.pager.expert_pool = ExpertPool(self.pager, pool_bytes, layers)
         elif expert_cursors:
@@ -306,8 +334,8 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
     ):
         if inputs_embeds is not None or intermediate_tensors is not None or input_ids is None:
             raise ValueError("Paged DeepSeek supports token IDs on a single pipeline stage")
-        tokens = input_ids.cpu().tolist()
         if profile_dummy:
+            tokens = input_ids.cpu().tolist()
             temporary = PagedBatch(
                 self.pager, max_positions=self.max_positions, max_requests=self.max_requests,
                 device=self.device, dtype=self.dtype,
@@ -320,9 +348,17 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             raise RuntimeError("Missing paged DeepSeek request block tables")
         for req_id, table in zip(request_ids, block_tables):
             self.batch.set_block_table(req_id, table)
-        return self.batch.forward(request_ids, token_counts, tokens, positions.cpu().tolist())
+        if input_ids.shape == positions.shape and input_ids.device == positions.device:
+            tp = torch.stack((input_ids, positions)).cpu().tolist()
+            tokens, pos_list = tp[0], tp[1]
+        else:
+            tokens = input_ids.cpu().tolist()
+            pos_list = positions.cpu().tolist()
+        return self.batch.forward(request_ids, token_counts, tokens, pos_list)
 
     def compute_logits(self, hidden_states):
+        if hidden_states.ndim == 2 and hidden_states.shape[0] == 1:
+            return paged_matvec(self.pager, "output.weight", hidden_states, 512 * 1024**2)
         return torch.cat([
             paged_matvec(self.pager, "output.weight", row.unsqueeze(0), 512 * 1024**2)
             for row in hidden_states

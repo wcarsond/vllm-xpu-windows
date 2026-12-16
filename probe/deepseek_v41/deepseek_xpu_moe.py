@@ -1,11 +1,45 @@
-"""Experimental one-token DeepSeek V4.1 MoE with dual-XPU expert paging."""
+"""Experimental one-token DeepSeek V4.1 MoE with dual/tri-XPU expert paging."""
+
+import os
 
 import torch
 import torch.nn.functional as F
 
 from deepseek_gguf_paging import BoundedGGUFReader
-from deepseek_xpu_experts import routed_experts_two_devices
+from deepseek_xpu_experts import routed_experts_three_devices, routed_experts_two_devices
 from deepseek_xpu_linear import paged_matvec
+
+
+def _cached_router_tensors(
+    pager: BoundedGGUFReader, layer: int
+) -> tuple[torch.Tensor, torch.Tensor, bool]:
+    cache = getattr(pager, "_router_torch_cache", None)
+    vram_cache = getattr(pager, "vram_cache", None)
+    gate_name = f"blk.{layer}.ffn_gate_inp.weight"
+    bias_name = f"blk.{layer}.exp_probs_b.bias"
+    if vram_cache is not None and gate_name in vram_cache.f32_cpu and bias_name in vram_cache.f32_cpu:
+        if cache is None:
+            cache = {}
+            setattr(pager, "_router_torch_cache", cache)
+        entry = cache.get(layer)
+        if entry is None:
+            g = torch.from_numpy(vram_cache.f32_cpu[gate_name])
+            b = torch.from_numpy(vram_cache.f32_cpu[bias_name])
+            if (
+                g.ndim != 2
+                or b.shape != (g.shape[0],)
+                or g.shape[0] < 6
+                or not torch.isfinite(g).all().item()
+                or not torch.isfinite(b).all().item()
+            ):
+                raise ValueError("Invalid DeepSeek router dimensions or weights")
+            entry = (g, b)
+            cache[layer] = entry
+        return entry[0], entry[1], True
+    read_f32 = getattr(pager, "read_f32_shared", pager.read_f32_tensor)
+    gate = torch.from_numpy(read_f32(gate_name))
+    bias = torch.from_numpy(read_f32(bias_name))
+    return gate, bias, False
 
 
 def route_token(
@@ -15,21 +49,45 @@ def route_token(
         raise ValueError("Router expects one token on CPU")
     if not torch.isfinite(inputs).all().item():
         raise ValueError("Router inputs must be finite")
-    read_f32 = getattr(pager, "read_f32_shared", pager.read_f32_tensor)
-    gate = torch.from_numpy(read_f32(f"blk.{layer}.ffn_gate_inp.weight"))
-    bias = torch.from_numpy(read_f32(f"blk.{layer}.exp_probs_b.bias"))
+    gate, bias, prevalidated = _cached_router_tensors(pager, layer)
     if gate.ndim != 2 or gate.shape[1] != inputs.shape[1] or bias.shape != (gate.shape[0],):
         raise ValueError("Invalid DeepSeek router dimensions")
     scores = F.softplus(F.linear(inputs.float(), gate)).sqrt()
-    if scores.shape[1] < 6 or not torch.isfinite(scores).all().item():
+    if not prevalidated and (scores.shape[1] < 6 or not torch.isfinite(scores).all().item()):
         raise ValueError("Invalid DeepSeek router scores")
     ids = (scores + bias).topk(6, dim=-1).indices
     weights = scores.gather(1, ids)
     total = weights.sum(dim=-1, keepdim=True)
-    if total.item() <= 0 or not torch.isfinite(bias).all().item():
+    if total.item() <= 0 or (not prevalidated and not torch.isfinite(bias).all().item()):
         raise ValueError("Invalid DeepSeek router bias or normalization")
     weights = weights / total * 1.5
     return ids[0].tolist(), weights[0].tolist()
+
+
+def _cached_router_xpu(
+    pager: BoundedGGUFReader, layer: int, dev: torch.device
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    vram_cache = getattr(pager, "vram_cache", None)
+    if vram_cache is None or dev.type != "xpu" or dev.index != vram_cache.primary_device:
+        return None
+    gate_name = f"blk.{layer}.ffn_gate_inp.weight"
+    bias_name = f"blk.{layer}.exp_probs_b.bias"
+    if gate_name not in vram_cache.f32_cpu or bias_name not in vram_cache.f32_cpu:
+        return None
+    rcache = getattr(pager, "_router_xpu_cache", None)
+    if rcache is None:
+        rcache = {}
+        setattr(pager, "_router_xpu_cache", rcache)
+    key = (dev.index, layer)
+    entry = rcache.get(key)
+    if entry is None:
+        with torch.xpu.device(dev.index):
+            g_dev = torch.from_numpy(vram_cache.f32_cpu[gate_name]).to(dev)
+            gt_dev = g_dev.t().contiguous()
+            b_dev = torch.from_numpy(vram_cache.f32_cpu[bias_name]).to(dev)
+        entry = (g_dev, b_dev, gt_dev)
+        rcache[key] = entry
+    return entry
 
 
 def moe_forward(
@@ -46,16 +104,66 @@ def moe_forward(
         or inputs.shape[0] != 1
     ):
         raise ValueError("MoE expects one floating-point token")
+    shard_tier = getattr(pager, "shard_tier", None)
+    lookahead_on = os.environ.get("DEEPSEEK_LOOKAHEAD_PREFETCH", "1") != "0"
+    has_next = f"blk.{layer + 1}.ffn_gate_inp.weight" in pager.tensors
+    if (
+        shard_tier is not None
+        and inputs.device.type == "xpu"
+        and getattr(pager, "expert_backend", "auto") == "triton"
+    ):
+        xpu_rb = _cached_router_xpu(pager, layer, inputs.device)
+        if xpu_rb is not None:
+            from deepseek_triton_moe_fast import fast_route_token_xpu
+
+            expert_ids, weights, pinned_host = fast_route_token_xpu(
+                inputs, xpu_rb[0], xpu_rb[1], gate_t_xpu=xpu_rb[2], copy_host=True
+            )
+            assert pinned_host is not None
+            do_spec = lookahead_on and has_next and shard_tier.should_speculate()
+            next_ids = None
+            if do_spec:
+                next_rb = _cached_router_xpu(pager, layer + 1, inputs.device)
+                if next_rb is not None:
+                    next_ids, _, _ = fast_route_token_xpu(
+                        inputs, next_rb[0], next_rb[1], gate_t_xpu=next_rb[2]
+                    )
+            if next_ids is not None or not shard_tier.try_fast_prepare(layer, expert_ids):
+                shard_tier.prepare(layer, expert_ids, next_expert_ids=next_ids)
+            return routed_experts_three_devices(
+                pager,
+                layer,
+                inputs,
+                expert_ids,
+                weights,
+                next_layer=(layer + 1) if next_ids is not None else -1,
+                next_expert_ids=next_ids,
+                include_shexp=True,
+                precomputed_host_inputs=pinned_host,
+                min_device_free_bytes=min_device_free_bytes,
+            ).to(device=inputs.device, dtype=inputs.dtype)
+
     host_inputs = inputs.cpu()
     expert_ids, weights = route_token(pager, layer, host_inputs)
-    if pager.expert_pool is not None:
-        import os as _os
+    if shard_tier is not None:
+        do_spec = lookahead_on and has_next and shard_tier.should_speculate()
+        next_ids = route_token(pager, layer + 1, host_inputs)[0] if do_spec else None
+        shard_tier.prepare(layer, expert_ids, next_expert_ids=next_ids)
+        return routed_experts_three_devices(
+            pager,
+            layer,
+            inputs,
+            expert_ids,
+            weights,
+            next_layer=(layer + 1) if next_ids is not None else -1,
+            next_expert_ids=next_ids,
+            include_shexp=True,
+            precomputed_host_inputs=host_inputs,
+            min_device_free_bytes=min_device_free_bytes,
+        ).to(device=inputs.device, dtype=inputs.dtype)
 
-        if (
-            hasattr(pager.expert_pool, "bank_views")
-            and _os.environ.get("DEEPSEEK_LOOKAHEAD_PREFETCH", "1") != "0"
-            and f"blk.{layer + 1}.ffn_gate_inp.weight" in pager.tensors
-        ):
+    if pager.expert_pool is not None:
+        if hasattr(pager.expert_pool, "bank_views") and lookahead_on and has_next:
             next_ids, _ = route_token(pager, layer + 1, host_inputs)
             pager.expert_pool.prepare(layer, expert_ids, next_expert_ids=next_ids)
         else:

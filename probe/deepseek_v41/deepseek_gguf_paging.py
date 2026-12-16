@@ -1,6 +1,7 @@
 """Bounded, read-only access to DeepSeek 4.1 GGUF Engram and expert data."""
 
-from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
 from operator import index
 import os
 from pathlib import Path
@@ -54,15 +55,51 @@ class BoundedGGUFReader:
         )
         self.expert_pool = None
         self.vram_cache = None
+        self.shard_tier = None
+        self.rog_client = None
         self.expert_backend = "auto"
         self._device_executor: ThreadPoolExecutor | None = None
+        self._engram_executor: ThreadPoolExecutor | None = (
+            ThreadPoolExecutor(max_workers=cursor_pool_size)
+            if self._cursor_pool is not None
+            else None
+        )
+        self._engram_lock = Lock()
+        self._engram_lru: OrderedDict[int, np.ndarray] = OrderedDict()
+        self._engram_max_cached = int(os.environ.get("DEEPSEEK_ENGRAM_LRU_ROWS", "16384"))
+        self._engram_inflight: list[Future[None]] = []
+        self.engram_cache_hits = 0
+        self.engram_disk_reads = 0
+
+    def ensure_device_free(self, device_idx: int, required_bytes: int) -> None:
+        if self.vram_cache is not None:
+            floor = self.vram_cache.free_floor_bytes.get(device_idx, -1)
+            if required_bytes <= floor:
+                return
+        import torch
+
+        free, _ = torch.xpu.mem_get_info(device_idx)
+        if free < required_bytes:
+            raise MemoryError("Insufficient XPU memory headroom")
 
     def get_device_executor(self, workers: int = 2) -> ThreadPoolExecutor:
-        if self._device_executor is None:
+        if self._device_executor is None or self._device_executor._max_workers < workers:
+            if self._device_executor is not None:
+                self._device_executor.shutdown(wait=True)
             self._device_executor = ThreadPoolExecutor(max_workers=workers)
         return self._device_executor
 
     def close(self) -> None:
+        self._wait_engram_inflight()
+        if self._engram_executor is not None:
+            self._engram_executor.shutdown(wait=True)
+            self._engram_executor = None
+        if self.rog_client is not None and hasattr(self.rog_client, "close"):
+            self.rog_client.close()
+        self.rog_client = None
+        if self.shard_tier is not None and hasattr(self.shard_tier, "close"):
+            self.shard_tier.close()
+        self.shard_tier = None
         if self.expert_pool is not None and hasattr(self.expert_pool, "close"):
             self.expert_pool.close()
         self.expert_pool = None
@@ -75,6 +112,7 @@ class BoundedGGUFReader:
         if self._cursor_pool is not None:
             self._cursor_pool.close()
             self._cursor_pool = None
+        self._engram_lru.clear()
         self._file.close()
 
     def _read_into(self, tensor, offset: int, out: np.ndarray) -> None:
@@ -122,7 +160,57 @@ class BoundedGGUFReader:
             result.append(value)
         return result
 
+    def _wait_engram_inflight(self) -> None:
+        for fut in self._engram_inflight:
+            fut.result()
+        self._engram_inflight.clear()
+
+    def _fetch_engram_batch_into_lru(self, rows: list[int]) -> None:
+        tensor = self.tensors["per_layer_token_embd.weight"]
+        row_bytes = tensor.data.shape[1]
+        for row in rows:
+            buf = np.empty((row_bytes,), dtype=np.uint8)
+            self._read_into(tensor, row * row_bytes, buf)
+            with self._engram_lock:
+                if row not in self._engram_lru and self._engram_max_cached > 0:
+                    while len(self._engram_lru) >= self._engram_max_cached:
+                        self._engram_lru.popitem(last=False)
+                    self._engram_lru[row] = buf
+                self.engram_disk_reads += 1
+
+    def prefetch_engram_rows(self, row_ids: Sequence[int]) -> None:
+        if (
+            self._engram_executor is None
+            or self._cursor_pool is None
+            or self._file is not self._initial_file
+            or self._engram_max_cached <= 0
+            or not row_ids
+        ):
+            return
+        self._wait_engram_inflight()
+        tensor = self.tensors["per_layer_token_embd.weight"]
+        limit = tensor.data.shape[0]
+        missing: list[int] = []
+        seen: set[int] = set()
+        with self._engram_lock:
+            for r in row_ids:
+                ri = index(r)
+                if 0 <= ri < limit and ri not in self._engram_lru and ri not in seen:
+                    seen.add(ri)
+                    missing.append(ri)
+        if not missing:
+            return
+        missing.sort()
+        workers = self._engram_executor._max_workers
+        for w in range(min(workers, len(missing))):
+            sub = missing[w::workers]
+            if sub:
+                self._engram_inflight.append(
+                    self._engram_executor.submit(self._fetch_engram_batch_into_lru, sub)
+                )
+
     def read_engram_rows(self, row_ids: Sequence[int]) -> np.ndarray:
+        self._wait_engram_inflight()
         tensor = self.tensors["per_layer_token_embd.weight"]
         if tensor.tensor_type != gguf.GGMLQuantizationType.Q4_K:
             raise ValueError(f"Unsupported Engram quantization: {tensor.tensor_type}")
@@ -138,8 +226,47 @@ class BoundedGGUFReader:
             raise ValueError("Unexpected packed Engram layout")
         ids = self._checked_indices(row_ids, data.shape[0], data.shape[1])
         result = np.empty((len(ids), data.shape[1]), dtype=np.uint8)
-        for out, row in enumerate(ids):
-            self._read_into(tensor, row * data.shape[1], result[out])
+        use_cache = self._file is self._initial_file and self._engram_max_cached > 0
+        if not use_cache:
+            for out, row in enumerate(ids):
+                self._read_into(tensor, row * data.shape[1], result[out])
+            return result
+
+        missing_slots: list[tuple[int, int]] = []
+        with self._engram_lock:
+            for out, row in enumerate(ids):
+                cached = self._engram_lru.get(row)
+                if cached is not None:
+                    self._engram_lru.move_to_end(row)
+                    result[out] = cached
+                    self.engram_cache_hits += 1
+                else:
+                    missing_slots.append((out, row))
+
+        if not missing_slots:
+            return result
+
+        unique_missing = sorted({row for _, row in missing_slots})
+        if self._engram_executor is not None and len(unique_missing) > 1:
+            workers = self._engram_executor._max_workers
+            futs = [
+                self._engram_executor.submit(self._fetch_engram_batch_into_lru, unique_missing[w::workers])
+                for w in range(min(workers, len(unique_missing)))
+            ]
+            for f in futs:
+                f.result()
+            with self._engram_lock:
+                for out, row in missing_slots:
+                    result[out] = self._engram_lru[row]
+        else:
+            for out, row in missing_slots:
+                self._read_into(tensor, row * data.shape[1], result[out])
+                with self._engram_lock:
+                    if row not in self._engram_lru:
+                        while len(self._engram_lru) >= self._engram_max_cached:
+                            self._engram_lru.popitem(last=False)
+                        self._engram_lru[row] = result[out].copy()
+                    self.engram_disk_reads += 1
         return result
 
     def _matrix_rows(

@@ -49,9 +49,9 @@ def paged_matvec(
         if vram_cache is not None and inputs.device.index == vram_cache.primary_device:
             resident = vram_cache.get_dense_matrix(name)
             if resident is not None:
-                free, _ = torch.xpu.mem_get_info(inputs.device.index)
-                if free < min_device_free_bytes + output_bytes:
-                    raise MemoryError("Insufficient XPU memory headroom for projection")
+                pager.ensure_device_free(
+                    inputs.device.index, min_device_free_bytes + output_bytes
+                )
                 weights = resident[row_start : row_start + total_rows]
                 return ggml_mul_mat_vec_a8(
                     weights, inputs, tensor.tensor_type, total_rows

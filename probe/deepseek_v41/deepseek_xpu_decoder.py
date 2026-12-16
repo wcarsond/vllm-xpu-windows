@@ -51,17 +51,17 @@ def decoder_layer(
                 pager, layer, engram_rows, residual,
                 min_device_free_bytes=attention.min_device_free_bytes,
             )
-        post, comb, hidden, next_mix = mhc_pre_delayed(
-            pager, layer, "attn", residual, previous_mix,
-            min_device_free_bytes=attention.min_device_free_bytes,
-        )
         read_f32_xpu = getattr(pager, "read_f32_xpu", None)
-        weight = (
+        attn_w = (
             read_f32_xpu(f"blk.{layer}.attn_norm.weight", attention.device)
             if read_f32_xpu is not None
             else torch.from_numpy(pager.read_f32_tensor(f"blk.{layer}.attn_norm.weight")).to(attention.device)
         )
-        hidden = _normalize(hidden, weight, epsilon)
+        post, comb, hidden, next_mix = mhc_pre_delayed(
+            pager, layer, "attn", residual, previous_mix,
+            min_device_free_bytes=attention.min_device_free_bytes,
+            norm_weight=attn_w,
+        )
         output, cache_row = attention.prepare(
             position, hidden, compressed=compressed, selected=selected,
             resolve_compressed=resolve_compressed,
@@ -71,16 +71,16 @@ def decoder_layer(
             if residual.dtype == torch.float32
             else torch.ops._xpu_C.mhc_post(output, residual, post, comb)
         )
-        post, comb, hidden, next_mix = mhc_pre_delayed(
-            pager, layer, "ffn", residual, next_mix,
-            min_device_free_bytes=attention.min_device_free_bytes,
-        )
-        weight = (
+        ffn_w = (
             read_f32_xpu(f"blk.{layer}.ffn_norm.weight", attention.device)
             if read_f32_xpu is not None
             else torch.from_numpy(pager.read_f32_tensor(f"blk.{layer}.ffn_norm.weight")).to(attention.device)
         )
-        hidden = _normalize(hidden, weight, epsilon)
+        post, comb, hidden, next_mix = mhc_pre_delayed(
+            pager, layer, "ffn", residual, next_mix,
+            min_device_free_bytes=attention.min_device_free_bytes,
+            norm_weight=ffn_w,
+        )
         output = moe_forward(
             pager, layer, hidden, min_device_free_bytes=attention.min_device_free_bytes
         )

@@ -623,3 +623,38 @@ its current defaults are experimental. Checks before mapping and between reads
 cannot prevent sudden allocations elsewhere or during initialization. The
 probes create GPU contexts and use disk bandwidth; monitor headroom and the
 serving workload while they run.
+
+### 3-Card Hybrid Cluster Extension (`ProArt B65 + ProArt B60 + ROG B60`, 2026-12-16)
+
+Optional 3-way shard and remote-activation modules (`deepseek_shard_lru.py`,
+`rog_moe_daemon.py`, `deepseek_rog_client.py`, and `test_deepseek_3way_and_rog.py`,
+activated via `DEEPSEEK_3WAY_MANIFEST`, `DEEPSEEK_ROG_ENDPOINT`,
+`DEEPSEEK_ROG_KEY_FILE`, and `DEEPSEEK_RAM_LRU_BYTES`) extend the prototype
+across three Intel Arc Battlemage GPUs while keeping attention and KV caches
+100% local on `ProArt`:
+- **3-way `4 KiB`-aligned expert shards (`120/120` CRC32 spot checks):**
+  `shard0.bin` (`eid % 3 == 0` on `C:`), `shard1.bin` (`eid % 3 == 1` on `M:`),
+  and `shard2.bin` (`eid % 3 == 2` on `ROG` local NVMe, `102.18 GiB` each).
+  Zero-copy `(gu_q4, dn_q4)` and `(gu_q6, dn_q6)` VRAM slabs (requiring
+  `tl.int64` expert pointer promotion in `vllm_gguf_plugin` for slabs above
+  `2.14 GiB`) hold `780` experts on `B65`, `674` on `B60`, `374` (`8.0 GiB`)
+  in disjoint `ProArt` DDR5, plus `1,020` in `ROG B60` VRAM and `374` (`8.0 GiB`)
+  in `ROG` `mmap` DDR (`3,222` total cached routed experts + dual-resident
+  dynamic `shexp` balancing).
+- **Activation-only `RGATE1` RPC (`10.10.10.2:50055`):** authenticates once via
+  32-byte mutual HMAC-SHA256, then exchanges `10.3 KiB` `BF16` activations +
+  expert IDs out and `10.0 KiB` `BF16` partial sums back over `10 GbE`
+  (`6.72 ms` wire RTT + `26.66 ms` `ROG` Xe2 compute across 40 layers).
+- **Fused Xe2 Triton kernels:** 2-launch `fast_mhc_pre_delayed` with fused
+  `RMSNorm`, `fast_mhc_output_norm`, `_fused_q_a_kv` + `fast_split_qkv_rmsnorm`,
+  zero-slice `fast_apply_rotary_qkv`, `640`-stride-aware `fast_gather_mla_history`,
+  `fast_indexer_scores`, `oneDNN` `torch.mm` + 1-launch top-6 router,
+  `fast_reduce_3card_moe`, and `t=0` parallel Engram prefetch + `16,384`-row LRU.
+- **Measured guarded 3-card vLLM results (`BF16`, `max_num_batched_tokens=32`):**
+  `13.49 s` engine startup; warm `Hi` (`5` prompt + `12` generated tokens)
+  reached **`10.055 decode tokens/s`** (`1.750 s` wall, `0.628 s` TTFT) with
+  bit-identical greedy token IDs (`[19923, 3, 1730, 588, 201, 588, 342, 1694,
+  440, 4316, 33, 1]`), while 32-token `fib(n)` generation completed in
+  `20.42 s` wall (`2.345 decode tokens/s`, `98.5%` memory hit rate on `ROG`),
+  maintaining `>= 14.16 GiB` free system commit and `>= 29.61 GiB` free
+  physical RAM throughout.

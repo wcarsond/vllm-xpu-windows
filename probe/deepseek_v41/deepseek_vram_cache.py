@@ -35,6 +35,7 @@ class VRAMWeightCache:
         min_commit_bytes: int = LOADING_COMMIT_FLOOR,
         min_physical_bytes: int = PHYSICAL_FLOOR,
         expert_prior_hits: dict[tuple[int, int], float] | None = None,
+        skip_tier1: bool = False,
     ) -> None:
         if budget_bytes < 0 or min_vram_free_bytes < 0:
             raise ValueError("VRAM budget and free-memory floor must be nonnegative")
@@ -44,7 +45,7 @@ class VRAMWeightCache:
         if expert_devices is None:
             count = torch.xpu.device_count()
             expert_devices = (0, 1) if count >= 2 else (primary_device,)
-        self.expert_devices = expert_devices
+        self.expert_devices = () if skip_tier1 else expert_devices
         self.min_vram_free_bytes = min_vram_free_bytes
         self.min_commit_bytes = min_commit_bytes
         self.min_physical_bytes = min_physical_bytes
@@ -55,6 +56,7 @@ class VRAMWeightCache:
         self.dense_q_xpu: dict[str, torch.Tensor] = {}
         # Maps (layer, expert_id) -> (device_idx, {"gate": t, "up": t, "down": t})
         self.experts_xpu: dict[tuple[int, int], tuple[int, dict[str, torch.Tensor]]] = {}
+        self.free_floor_bytes: dict[int, int] = {}
 
         self.used_bytes = 0
         self.dense_bytes = 0
@@ -64,6 +66,15 @@ class VRAMWeightCache:
 
         if budget_bytes > 0:
             self._populate(expert_prior_hits)
+            self.refresh_free_floors()
+
+    def refresh_free_floors(self, safety_margin_bytes: int = 256 * 1024**2) -> None:
+        if not hasattr(torch, "xpu") or not torch.xpu.is_available():
+            return
+        self.free_floor_bytes = {
+            idx: max(0, torch.xpu.mem_get_info(idx)[0] - safety_margin_bytes)
+            for idx in range(torch.xpu.device_count())
+        }
 
     def _can_allocate(self, device_idx: int, nbytes: int) -> bool:
         if self.used_bytes + nbytes > self.budget_bytes:
@@ -194,6 +205,21 @@ class VRAMWeightCache:
                     self.dense_q_xpu[name] = w
                     self.used_bytes += w.numel()
                     self.dense_bytes += w.numel()
+
+        with torch.xpu.device(self.primary_device):
+            for l in range(layers):
+                qa_name = f"blk.{l}.attn_q_a.weight"
+                kv_name = f"blk.{l}.attn_kv.weight"
+                qa_w = self.dense_q_xpu.get(qa_name)
+                kv_w = self.dense_q_xpu.get(kv_name)
+                if qa_w is not None and kv_w is not None and qa_w.shape[1] == kv_w.shape[1]:
+                    if self._can_allocate(self.primary_device, qa_w.numel() + kv_w.numel()):
+                        fused_qkv = torch.cat((qa_w, kv_w), dim=0)
+                        qa_rows = qa_w.shape[0]
+                        self.dense_q_xpu[f"blk.{l}._fused_q_a_kv.weight"] = fused_qkv
+                        self.dense_q_xpu[qa_name] = fused_qkv[:qa_rows]
+                        self.dense_q_xpu[kv_name] = fused_qkv[qa_rows:]
+                        del qa_w, kv_w
 
         torch.xpu.synchronize(self.primary_device)
 

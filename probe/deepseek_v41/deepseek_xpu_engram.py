@@ -40,9 +40,13 @@ def lookup_engram(
         raise MemoryError("Engram lookup exceeds max_read_bytes")
     device_id = device.index if device.index is not None else torch.xpu.current_device()
     with torch.xpu.device(device_id):
-        free, _ = torch.xpu.mem_get_info(device_id)
-        if free < min_device_free_bytes + required:
-            raise MemoryError("Insufficient XPU memory headroom")
+        ensure_free = getattr(pager, "ensure_device_free", None)
+        if ensure_free is not None:
+            ensure_free(device_id, min_device_free_bytes + required)
+        else:
+            free, _ = torch.xpu.mem_get_info(device_id)
+            if free < min_device_free_bytes + required:
+                raise MemoryError("Insufficient XPU memory headroom")
         packed = pager.read_engram_rows(row_ids)
         if len(packed) == 0:
             return torch.empty(

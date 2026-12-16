@@ -114,9 +114,13 @@ class SharedCompressed:
                     cache = self.block_caches[source]
                     size = visible * (512 + cache.keys.shape[-1]) * inputs.element_size()
                 with torch.xpu.device(self.device.index):
-                    free, _ = torch.xpu.mem_get_info(self.device.index)
-                    if free < self.min_device_free_bytes + size:
-                        raise MemoryError("Insufficient XPU memory for compressed cache")
+                    ensure_free = getattr(self.pager, "ensure_device_free", None)
+                    if ensure_free is not None:
+                        ensure_free(self.device.index, self.min_device_free_bytes + size)
+                    else:
+                        free, _ = torch.xpu.mem_get_info(self.device.index)
+                        if free < self.min_device_free_bytes + size:
+                            raise MemoryError("Insufficient XPU memory for compressed cache")
                     if self.block_caches is None:
                         self.current_rows[source] = torch.cat(self.rows[source], dim=0)
                         self.current_keys[source] = torch.cat(self.keys[source], dim=0)
@@ -138,6 +142,7 @@ class SharedCompressed:
                 self.pager, layer, position, inputs, query_latent,
                 self.current_keys[source], candidate_blocks=candidate_blocks,
                 min_device_free_bytes=self.min_device_free_bytes,
+                trusted_candidates=True,
             )
             self.selections[layer] = selected
             if layer == layout.candidate_source:

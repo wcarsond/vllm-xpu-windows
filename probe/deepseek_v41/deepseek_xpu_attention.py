@@ -9,13 +9,43 @@ import torch
 
 from deepseek_gguf_attention import AttentionLayout
 from deepseek_gguf_paging import BoundedGGUFReader
+from deepseek_triton_moe_fast import (
+    fast_apply_rotary_qkv,
+    fast_gather_mla_history,
+    fast_ggml_moe_a8_triton,
+    fast_ggml_mul_mat_vec_a8,
+    fast_indexer_scores,
+    fast_rms_norm,
+    fast_split_qkv_rmsnorm,
+)
 from deepseek_xpu_block_cache import BlockWindowCache
 from deepseek_xpu_linear import paged_matvec
+from vllm.model_executor.layers.fused_moe.fused_moe import moe_align_block_size
 from vllm.model_executor.layers.rotary_embedding.common import (
     yarn_find_correction_range,
     yarn_linear_ramp_mask,
 )
 from vllm.v1.attention.ops.xpu_mla_sparse import triton_bf16_mla_sparse_interface
+from vllm_gguf_plugin.ops import get_triton_moe_block_m
+
+
+def _cached_scalars(reader) -> dict[str, int | float]:
+    cached = getattr(reader, "_cached_attn_scalars", None)
+    if cached is None:
+        f = reader.fields
+        cached = {
+            "heads": int(f["deepseek41.attention.head_count"].contents()),
+            "eps": float(f["deepseek41.attention.layer_norm_rms_epsilon"].contents()),
+            "rope_dim": int(f["deepseek41.rope.dimension_count"].contents()),
+            "ctx_len": int(f["deepseek41.context_length"].contents()),
+            "groups": int(f["deepseek41.attention.output_group_count"].contents()),
+            "rank": int(f["deepseek41.attention.output_lora_rank"].contents()),
+        }
+        try:
+            setattr(reader, "_cached_attn_scalars", cached)
+        except AttributeError:
+            pass
+    return cached
 
 
 def _cached_layout(reader) -> AttentionLayout:
@@ -39,6 +69,17 @@ def _f32_on_device(pager: BoundedGGUFReader, name: str, device: torch.device) ->
 def _normalize(x: torch.Tensor, weight: torch.Tensor, epsilon: float) -> torch.Tensor:
     if weight.shape != x.shape[1:]:
         raise ValueError("Norm dimensions do not match projection")
+    if (
+        x.device.type == "xpu"
+        and x.ndim == 2
+        and x.shape[0] == 1
+        and weight.device == x.device
+        and weight.dtype == torch.float32
+        and x.is_contiguous()
+    ):
+        from deepseek_triton_moe_fast import fast_rms_norm
+
+        return fast_rms_norm(x, weight, epsilon)
     x_float = x.float()
     return (
         x_float * torch.rsqrt(x_float.square().mean(dim=-1, keepdim=True) + epsilon)
@@ -67,9 +108,9 @@ def project_qkv(
     layout = _cached_layout(pager.reader)
     if layer >= len(layout.ratios):
         raise ValueError("Attention layer is outside the checkpoint")
-    fields = pager.reader.fields
-    heads = int(fields["deepseek41.attention.head_count"].contents())
-    epsilon = float(fields["deepseek41.attention.layer_norm_rms_epsilon"].contents())
+    sc = _cached_scalars(pager.reader)
+    heads = int(sc["heads"])
+    epsilon = float(sc["eps"])
     if heads <= 0 or not math.isfinite(epsilon) or epsilon <= 0:
         raise ValueError("Invalid attention metadata")
 
@@ -77,14 +118,30 @@ def project_qkv(
         prefix = f"blk.{layer}."
         q_norm = _f32_on_device(pager, prefix + "attn_q_a_norm.weight", inputs.device)
         kv_norm = _f32_on_device(pager, prefix + "attn_kv_a_norm.weight", inputs.device)
-        q_latent = paged_matvec(
-            pager, prefix + "attn_q_a.weight", inputs, min_device_free_bytes
+        vram_cache = getattr(pager, "vram_cache", None)
+        fused_qkv = (
+            vram_cache.get_dense_matrix(prefix + "_fused_q_a_kv.weight")
+            if vram_cache is not None and inputs.device.index == vram_cache.primary_device
+            else None
         )
-        kv = paged_matvec(
-            pager, prefix + "attn_kv.weight", inputs, min_device_free_bytes
-        )
-        q_latent = _normalize(q_latent, q_norm, epsilon)
-        kv = _normalize(kv, kv_norm, epsilon)
+        if fused_qkv is not None:
+            qa_t = pager.tensors[prefix + "attn_q_a.weight"]
+            qa_rows = qa_t.data.shape[0]
+            total_rows = fused_qkv.shape[0]
+            pager.ensure_device_free(
+                inputs.device.index, min_device_free_bytes + total_rows * inputs.element_size()
+            )
+            both = fast_ggml_mul_mat_vec_a8(fused_qkv, inputs, qa_t.tensor_type, total_rows)
+            q_latent, kv = fast_split_qkv_rmsnorm(both, q_norm, kv_norm, qa_rows, epsilon)
+        else:
+            q_latent = paged_matvec(
+                pager, prefix + "attn_q_a.weight", inputs, min_device_free_bytes
+            )
+            kv = paged_matvec(
+                pager, prefix + "attn_kv.weight", inputs, min_device_free_bytes
+            )
+            q_latent = _normalize(q_latent, q_norm, epsilon)
+            kv = _normalize(kv, kv_norm, epsilon)
         q = paged_matvec(
             pager, prefix + "attn_q_b.weight", q_latent, min_device_free_bytes
         )
@@ -93,13 +150,14 @@ def project_qkv(
         return q_latent, q.reshape(1, heads, kv.shape[1]), kv.unsqueeze(1)
 
 
-def _get_rotary_cos_sin(
+def _get_rotary_table_or_vec(
     reader,
     compressed: bool,
     rotary_dim: int,
     position: int,
     device: torch.device,
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, int]:
+    """Return (cos_buf, sin_buf, elem_offset) with ZERO per-call slice-view allocations."""
     cache = getattr(reader, "_rotary_cache", None)
     if cache is None:
         cache = {}
@@ -151,7 +209,7 @@ def _get_rotary_cos_sin(
 
     if device.type == "cpu":
         angle = inv_freq * position
-        return angle.cos(), angle.sin()
+        return angle.cos(), angle.sin(), 0
 
     context_length = int(metadata("context_length"))
     table_len = min(context_length, 4096)
@@ -161,9 +219,9 @@ def _get_rotary_cos_sin(
         if tbl is None:
             positions = torch.arange(table_len, dtype=torch.float32).unsqueeze(1)
             angles = positions * inv_freq.unsqueeze(0)
-            tbl = (angles.cos().to(device), angles.sin().to(device))
+            tbl = (angles.cos().contiguous().to(device), angles.sin().contiguous().to(device))
             cache[tbl_key] = tbl
-        return tbl[0][position], tbl[1][position]
+        return tbl[0], tbl[1], position * (rotary_dim // 2)
 
     dev_freq_key = ("dev_freq", compressed, rotary_dim, device.type, device.index)
     dev_freq = cache.get(dev_freq_key)
@@ -171,7 +229,7 @@ def _get_rotary_cos_sin(
         dev_freq = inv_freq.to(device)
         cache[dev_freq_key] = dev_freq
     angle = dev_freq * float(position)
-    return angle.cos(), angle.sin()
+    return angle.cos(), angle.sin(), 0
 
 
 def apply_rotary(
@@ -179,11 +237,11 @@ def apply_rotary(
     layer: int,
     position: int,
     q: torch.Tensor,
-    kv: torch.Tensor,
+    kv: torch.Tensor | None = None,
     *,
     inverse: bool = False,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Apply V4.1 interleaved RoPE to the last dimensions of one Q/KV pair."""
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """Apply V4.1 interleaved RoPE to the last dimensions of Q and optional KV."""
     if isinstance(layer, bool) or isinstance(position, bool):
         raise TypeError("Layer and position must be integers")
     layer, position = index(layer), index(position)
@@ -193,19 +251,24 @@ def apply_rotary(
         or layer >= len(layout.ratios)
         or position < 0
         or q.device.type not in ("cpu", "xpu")
-        or q.device != kv.device
         or q.dtype not in (torch.float16, torch.bfloat16, torch.float32)
-        or q.dtype != kv.dtype
         or q.ndim != 3
-        or kv.ndim != 3
         or q.shape[0] != 1
-        or kv.shape[:2] != (1, 1)
-        or q.shape[-1] != kv.shape[-1]
+        or (
+            kv is not None
+            and (
+                q.device != kv.device
+                or q.dtype != kv.dtype
+                or kv.ndim != 3
+                or kv.shape[:2] != (1, 1)
+                or q.shape[-1] != kv.shape[-1]
+            )
+        )
     ):
         raise ValueError("Invalid rotary embedding inputs")
-    fields = pager.reader.fields
-    rotary_dim = int(fields["deepseek41.rope.dimension_count"].contents())
-    context_length = int(fields["deepseek41.context_length"].contents())
+    sc = _cached_scalars(pager.reader)
+    rotary_dim = int(sc["rope_dim"])
+    context_length = int(sc["ctx_len"])
     if rotary_dim <= 0 or rotary_dim % 2 or rotary_dim > q.shape[-1]:
         raise ValueError("Invalid rotary dimension")
     if position >= context_length:
@@ -216,9 +279,20 @@ def apply_rotary(
         torch.xpu.device(q.device.index) if q.device.type == "xpu" else nullcontext()
     )
     with device_context:
-        cos, sin = _get_rotary_cos_sin(
+        cos_b, sin_b, pos_off = _get_rotary_table_or_vec(
             pager.reader, compressed, rotary_dim, position, q.device
         )
+        if (
+            q.device.type == "xpu"
+            and getattr(pager, "expert_backend", "auto") == "triton"
+            and (rotary_dim // 2) in (16, 32, 64, 128)
+        ):
+            return fast_apply_rotary_qkv(
+                q, kv, cos_b, sin_b, rotary_dim, pos_offset=pos_off, inverse=inverse
+            )
+        half = rotary_dim // 2
+        cos = cos_b.view(-1)[pos_off : pos_off + half]
+        sin = sin_b.view(-1)[pos_off : pos_off + half]
         if inverse:
             sin = -sin
 
@@ -230,7 +304,7 @@ def apply_rotary(
             ).reshape(*x.shape[:-1], rotary_dim)
             return torch.cat((x[..., :-rotary_dim], rotated.to(x.dtype)), dim=-1)
 
-        return rotate(q), rotate(kv)
+        return rotate(q), (rotate(kv) if kv is not None else None)
 
 
 def attention_output(
@@ -242,10 +316,10 @@ def attention_output(
     min_device_free_bytes: int = 512 * 1024**2,
 ) -> torch.Tensor:
     """Inverse-rotate and apply the grouped V4.1 output projections."""
-    fields = pager.reader.fields
-    heads = int(fields["deepseek41.attention.head_count"].contents())
-    groups = int(fields["deepseek41.attention.output_group_count"].contents())
-    rank = int(fields["deepseek41.attention.output_lora_rank"].contents())
+    sc = _cached_scalars(pager.reader)
+    heads = int(sc["heads"])
+    groups = int(sc["groups"])
+    rank = int(sc["rank"])
     if (
         attention.device.type != "xpu"
         or attention.dtype not in (torch.float16, torch.bfloat16, torch.float32)
@@ -262,7 +336,7 @@ def attention_output(
     prefix = f"blk.{layer}."
     with torch.xpu.device(attention.device.index):
         rotated, _ = apply_rotary(
-            pager, layer, position, attention, attention[:, :1], inverse=True
+            pager, layer, position, attention, None, inverse=True
         )
         inputs = rotated.reshape(groups, -1)
         name = prefix + "attn_output_a.weight"
@@ -276,10 +350,6 @@ def attention_output(
             else None
         )
         if resident is not None and getattr(pager, "expert_backend", "auto") == "triton":
-            from deepseek_triton_moe_fast import fast_ggml_moe_a8_triton
-            from vllm.model_executor.layers.fused_moe.fused_moe import moe_align_block_size
-            from vllm_gguf_plugin.ops import get_triton_moe_block_m
-
             align_cache = getattr(pager, "_attn_group_align", None)
             if align_cache is None:
                 align_cache = {}
@@ -432,14 +502,33 @@ class PagedAttention:
                 raise ValueError("Compressed rows are not visible at this position")
             query, kv = apply_rotary(self.pager, self.layer, position, query, kv)
             slot = position % self.window
-            if isinstance(self.cache, BlockWindowCache):
-                history = self.cache.history(position, kv)
-            elif position < self.window:
-                history = torch.cat((self.cache[:position], kv), dim=0)
+            if (
+                isinstance(self.cache, BlockWindowCache)
+                and self.device.type == "xpu"
+                and getattr(self.pager, "expert_backend", "auto") == "triton"
+                and self.cache.blocks.stride(0) == self.cache.blocks.shape[1] * self.cache.blocks.stride(1)
+            ):
+                from deepseek_triton_moe_fast import fast_gather_mla_history
+
+                self.cache._slot(position)
+                start_w = max(0, position - self.window + 1)
+                win_idx = (
+                    self.cache._flat_positions[start_w:position]
+                    if (start_w < position and self.cache._flat_positions is not None)
+                    else None
+                )
+                history = fast_gather_mla_history(
+                    self.cache.blocks, win_idx, kv, compressed, selected
+                )
             else:
-                history = torch.cat((self.cache[slot + 1 :], self.cache[:slot], kv), dim=0)
-            if compressed is not None and selected is not None:
-                history = torch.cat((history, compressed.index_select(0, selected)), dim=0)
+                if isinstance(self.cache, BlockWindowCache):
+                    history = self.cache.history(position, kv)
+                elif position < self.window:
+                    history = torch.cat((self.cache[:position], kv), dim=0)
+                else:
+                    history = torch.cat((self.cache[slot + 1 :], self.cache[:slot], kv), dim=0)
+                if compressed is not None and selected is not None:
+                    history = torch.cat((history, compressed.index_select(0, selected)), dim=0)
             if self.dtype == torch.float32:
                 scores = query[0] @ history[:, 0].T * (512**-0.5)
                 probabilities = torch.softmax(
@@ -447,11 +536,20 @@ class PagedAttention:
                 )[:, :-1]
                 result = (probabilities @ history[:, 0]).unsqueeze(0)
             else:
-                padded = (history.shape[0] + 15) // 16 * 16
-                indices = torch.full((1, 1, padded), -1, dtype=torch.int32, device=self.device)
-                indices[0, 0, : history.shape[0]] = torch.arange(
-                    history.shape[0], dtype=torch.int32, device=self.device
-                )
+                h_len = history.shape[0]
+                idx_cache = getattr(self.pager, "_mla_indices_cache", None)
+                if idx_cache is None:
+                    idx_cache = {}
+                    setattr(self.pager, "_mla_indices_cache", idx_cache)
+                idx_key = (self.device.index, h_len)
+                indices = idx_cache.get(idx_key)
+                if indices is None:
+                    padded = (h_len + 15) // 16 * 16
+                    indices = torch.full((1, 1, padded), -1, dtype=torch.int32, device=self.device)
+                    indices[0, 0, :h_len] = torch.arange(
+                        h_len, dtype=torch.int32, device=self.device
+                    )
+                    idx_cache[idx_key] = indices
                 result, _, _ = triton_bf16_mla_sparse_interface(
                     query, history, indices, 512**-0.5,
                     d_v=512, block_dpe=0, attn_sink=self.sink,
@@ -503,6 +601,7 @@ def select_compressed(
     *,
     candidate_blocks: torch.Tensor | None = None,
     min_device_free_bytes: int = 512 * 1024**2,
+    trusted_candidates: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
     """Select visible compressed rows at an index-source layer."""
     if isinstance(layer, bool) or isinstance(position, bool):
@@ -558,16 +657,20 @@ def select_compressed(
         raise MemoryError("Compressed-indexer scoring exceeds max_read_bytes")
 
     with torch.xpu.device(hidden.device.index):
-        if candidate_blocks is not None and (
+        if not trusted_candidates and candidate_blocks is not None and (
             torch.any(candidate_blocks < 0).item()
             or torch.any(
                 candidate_blocks >= (keys.shape[0] + block_size - 1) // block_size
             ).item()
         ):
             raise ValueError("Invalid compressed-indexer candidate blocks")
-        free, _ = torch.xpu.mem_get_info(hidden.device.index)
-        if free < min_device_free_bytes + score_bytes + temporary_bytes:
-            raise MemoryError("Insufficient XPU memory headroom for compressed indexer")
+        ensure_free = getattr(pager, "ensure_device_free", None)
+        if ensure_free is not None:
+            ensure_free(hidden.device.index, min_device_free_bytes + score_bytes + temporary_bytes)
+        else:
+            free, _ = torch.xpu.mem_get_info(hidden.device.index)
+            if free < min_device_free_bytes + score_bytes + temporary_bytes:
+                raise MemoryError("Insufficient XPU memory headroom for compressed indexer")
         prefix = f"blk.{layer}."
         query = paged_matvec(
             pager, prefix + "indexer.attn_q_b.weight",
@@ -579,13 +682,36 @@ def select_compressed(
         if query.shape[1] != heads * width or weights.shape[1] != heads:
             raise ValueError("Compressed-indexer projection dimensions do not match")
         query = query.reshape(1, heads, width)
-        query, _ = apply_rotary(pager, layer, position, query, query[:, :1])
-        weighted = weights.float().reshape(heads, 1) * (heads * width) ** -0.5
-        scores = torch.empty(keys.shape[0], dtype=torch.float32, device=hidden.device)
-        for start in range(0, keys.shape[0], chunk_size):
-            part = keys[start : start + chunk_size, 0].float()
-            logits = torch.relu(query[0].float() @ part.T)
-            scores[start : start + part.shape[0]] = (logits * weighted).sum(dim=0)
+        query, _ = apply_rotary(pager, layer, position, query, None)
+        inv_scale = (heads * width) ** -0.5
+        use_fast_idx = (
+            getattr(pager, "expert_backend", "auto") == "triton"
+            and keys.shape[0] <= 8192
+            and heads in (16, 32, 64, 128)
+            and width in (64, 128, 256)
+        )
+        if use_fast_idx:
+            from deepseek_triton_moe_fast import fast_indexer_scores
+
+            use_cand_in_kernel = (
+                source != layer and candidate_blocks is not None and trusted_candidates
+            )
+            scores = fast_indexer_scores(
+                query,
+                weights,
+                keys,
+                inv_scale,
+                candidate_blocks=candidate_blocks if use_cand_in_kernel else None,
+                block_size=block_size or 1,
+            )
+        else:
+            use_cand_in_kernel = False
+            weighted = weights.float().reshape(heads, 1) * inv_scale
+            scores = torch.empty(keys.shape[0], dtype=torch.float32, device=hidden.device)
+            for start in range(0, keys.shape[0], chunk_size):
+                part = keys[start : start + chunk_size, 0].float()
+                logits = torch.relu(query[0].float() @ part.T)
+                scores[start : start + part.shape[0]] = (logits * weighted).sum(dim=0)
 
         selected_blocks = None
         if source == layer:
@@ -601,7 +727,7 @@ def select_compressed(
             selected_blocks = torch.topk(
                 block_scores, min(layout.candidate_top_k_blocks, block_count)
             ).indices
-        elif candidate_blocks is not None:
+        elif candidate_blocks is not None and not use_cand_in_kernel:
             assert block_size is not None
             permitted = torch.zeros(
                 (keys.shape[0] + block_size - 1) // block_size,
@@ -610,7 +736,7 @@ def select_compressed(
             permitted[candidate_blocks] = True
             mask = permitted.repeat_interleave(block_size)[: keys.shape[0]]
             scores.masked_fill_(~mask, -torch.inf)
-            if mask.sum().item() < min(top_k, keys.shape[0]):
+            if not trusted_candidates and mask.sum().item() < min(top_k, keys.shape[0]):
                 raise ValueError("Candidate blocks do not contain enough compressed rows")
         selected = torch.topk(scores, min(top_k, keys.shape[0])).indices
         return selected, selected_blocks
@@ -700,10 +826,10 @@ class CompressedKV:
             index_key = _normalize(index_key, index_norm, epsilon)
             start = position + 1 - self.ratio
             latent, _ = apply_rotary(
-                pager, layer, start, latent.unsqueeze(1), latent.unsqueeze(1)
+                pager, layer, start, latent.unsqueeze(1), None
             )
             index_key, _ = apply_rotary(
-                pager, layer, start, index_key.unsqueeze(1), index_key.unsqueeze(1)
+                pager, layer, start, index_key.unsqueeze(1), None
             )
             self.pending = None
             self.pending_dtype = None

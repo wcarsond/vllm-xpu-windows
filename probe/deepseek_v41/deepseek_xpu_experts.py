@@ -106,11 +106,32 @@ def _get_triton_moe_state(pager: BoundedGGUFReader, device: torch.device):
             for part in ("gate", "up", "down")
         }
         dev_bufs = {
-            part: torch.empty(6 * nbytes, dtype=torch.uint8, device=device)
+            part: torch.empty(7 * nbytes, dtype=torch.uint8, device=device)
             for part, nbytes in max_parts.items()
         }
+        dev_bufs["gate_up"] = torch.empty(
+            7 * (max_parts["gate"] + max_parts["up"]), dtype=torch.uint8, device=device
+        )
+        ew_pin = torch.empty((14,), dtype=torch.int32, device="cpu", pin_memory=True)
+        ew_dev = torch.empty((14,), dtype=torch.int32, device=device)
+        e_pin = ew_pin[:7]
+        w_pin = ew_pin[7:].view(torch.float32).view(7, 1)
+        e_dev = ew_dev[:7]
+        w_dev = ew_dev[7:].view(torch.float32).view(7, 1)
         host_buf = np.empty(max(max_parts.values()), dtype=np.uint8)
-        state = {"dev_bufs": dev_bufs, "host_buf": host_buf, "align": {}}
+        state = {
+            "dev_bufs": dev_bufs,
+            "ew_pin": ew_pin,
+            "ew_dev": ew_dev,
+            "w_pin": w_pin,
+            "w_np": w_pin.numpy(),
+            "w_dev": w_dev,
+            "e_pin": e_pin,
+            "e_np": e_pin.numpy(),
+            "e_dev": e_dev,
+            "host_buf": host_buf,
+            "align": {},
+        }
         cache[dev_idx] = state
     return state
 
@@ -124,6 +145,10 @@ def _routed_experts_triton_batched(
     inputs: torch.Tensor,
     swiglu_limit: float,
     min_device_free_bytes: int,
+    *,
+    include_shexp: bool = False,
+    out_dtype: torch.dtype = torch.float32,
+    sync: bool = True,
 ) -> torch.Tensor:
     from vllm.model_executor.layers.fused_moe.fused_moe import moe_align_block_size
 
@@ -132,12 +157,132 @@ def _routed_experts_triton_batched(
     vram_cache = getattr(pager, "vram_cache", None)
     state = _get_triton_moe_state(pager, inputs.device)
     dev_bufs = state["dev_bufs"]
+    w_pin = state["w_pin"]
+    w_np = state["w_np"]
+    w_dev = state["w_dev"]
     host_buf = state["host_buf"]
     align_cache = state["align"]
 
-    free, _ = torch.xpu.mem_get_info(dev_idx)
-    if free < min_device_free_bytes:
-        raise MemoryError("Insufficient XPU memory headroom for batched experts")
+    ensure_free = getattr(pager, "ensure_device_free", None)
+    if ensure_free is not None:
+        ensure_free(dev_idx, min_device_free_bytes)
+    else:
+        free, _ = torch.xpu.mem_get_info(dev_idx)
+        if free < min_device_free_bytes:
+            raise MemoryError("Insufficient XPU memory headroom for batched experts")
+
+    shard_tier = getattr(pager, "shard_tier", None)
+    if (
+        shard_tier is not None
+        and dev_idx in shard_tier.local_shards
+        and all((eid % shard_tier.num_shards) == dev_idx for eid in ids)
+    ):
+        from deepseek_triton_moe_fast import (
+            build_exact_1tok_moe_tables,
+            fast_clamped_swiglu_split,
+            fast_ggml_moe_a8_triton,
+            fast_weighted_expert_sum,
+        )
+
+        gt = pager.tensors[names["gate"]]
+        ut = pager.tensors[names["up"]]
+        dt = pager.tensors[names["down"]]
+        if int(gt.shape[0]) != inputs.shape[1]:
+            raise ValueError(f"{names['gate']} input dimension mismatch")
+
+        # Fast zero-copy in-place slab execution (0 weight copies on VRAM hits & shexp!)
+        inplace = shard_tier.resolve_inplace_slots(
+            dev_idx, layer, ids, include_shexp=include_shexp
+        )
+        if inplace is not None:
+            gu_slab, dn_slab, slot_indices = inplace
+            total_slots = len(slot_indices)
+            e_pin = state["e_pin"]
+            e_np = state["e_np"]
+            e_dev = state["e_dev"]
+            for s_i, sl_val in enumerate(slot_indices):
+                e_np[s_i] = sl_val
+            base_w = 0
+            if include_shexp:
+                w_np[0, 0] = 1.0
+                base_w = 1
+            for k_i, w_val in enumerate(weights):
+                w_np[base_w + k_i, 0] = w_val
+            state["ew_dev"].copy_(state["ew_pin"], non_blocking=True)
+
+            exact_key = ("exact1", total_slots)
+            exact_tbl = align_cache.get(exact_key)
+            if exact_tbl is None:
+                exact_tbl = build_exact_1tok_moe_tables(total_slots, inputs.device)
+                align_cache[exact_key] = exact_tbl
+            s_tbl, _unused_e, p_tbl = exact_tbl
+
+            g_rows = gt.data.shape[1]
+            u_rows = ut.data.shape[1]
+            gu_out = fast_ggml_moe_a8_triton(
+                inputs, gu_slab, s_tbl, e_dev[:total_slots], p_tbl,
+                gt.tensor_type, g_rows + u_rows, total_slots, 1,
+            )
+            active = fast_clamped_swiglu_split(gu_out, swiglu_limit)
+            down = fast_ggml_moe_a8_triton(
+                active, dn_slab, s_tbl, e_dev[:total_slots], p_tbl,
+                dt.tensor_type, dn_slab.shape[1], 1, total_slots,
+            )
+            output = fast_weighted_expert_sum(down, w_dev[:total_slots, 0], out_dtype)
+            if sync:
+                torch.xpu.synchronize(inputs.device)
+            return output
+
+        sh_gate = vram_cache.get_dense_matrix(f"blk.{layer}.ffn_gate_shexp.weight") if (include_shexp and vram_cache is not None) else None
+        sh_up = vram_cache.get_dense_matrix(f"blk.{layer}.ffn_up_shexp.weight") if (include_shexp and vram_cache is not None) else None
+        sh_down = vram_cache.get_dense_matrix(f"blk.{layer}.ffn_down_shexp.weight") if (include_shexp and vram_cache is not None) else None
+        fuse_sh = sh_gate is not None and sh_up is not None and sh_down is not None
+        total_slots = slots + (1 if fuse_sh else 0)
+
+        g_rows, g_rb = gt.data.shape[1], gt.data.shape[2]
+        u_rows = ut.data.shape[1]
+        gu_bytes = gt.data[0].nbytes + ut.data[0].nbytes
+        w_gu = dev_bufs["gate_up"][: total_slots * gu_bytes].reshape(
+            total_slots, g_rows + u_rows, g_rb
+        )
+        wd = dev_bufs["down"][: total_slots * dt.data[0].nbytes].reshape(total_slots, *dt.data.shape[1:])
+
+        base_idx = 0
+        if fuse_sh:
+            assert sh_gate is not None and sh_up is not None and sh_down is not None
+            w_gu[0, :g_rows].copy_(sh_gate, non_blocking=True)
+            w_gu[0, g_rows:].copy_(sh_up, non_blocking=True)
+            wd[0].copy_(sh_down, non_blocking=True)
+            w_np[0, 0] = 1.0
+            base_idx = 1
+
+        if slots > 0:
+            shard_tier.load_batch_onto_device(
+                dev_idx, layer, ids, w_gu[base_idx:, :g_rows], w_gu[base_idx:, g_rows:], wd[base_idx:]
+            )
+            for k_i, w_val in enumerate(weights):
+                w_np[base_idx + k_i, 0] = w_val
+
+        w_dev[:total_slots].copy_(w_pin[:total_slots], non_blocking=True)
+
+        exact_key = ("exact1", total_slots)
+        exact_tbl = align_cache.get(exact_key)
+        if exact_tbl is None:
+            exact_tbl = build_exact_1tok_moe_tables(total_slots, inputs.device)
+            align_cache[exact_key] = exact_tbl
+        s_tbl, e_tbl, p_tbl = exact_tbl
+
+        gu_out = fast_ggml_moe_a8_triton(
+            inputs, w_gu, s_tbl, e_tbl, p_tbl, gt.tensor_type, g_rows + u_rows, total_slots, 1
+        )
+        active = fast_clamped_swiglu_split(gu_out, swiglu_limit)
+        down = fast_ggml_moe_a8_triton(
+            active, wd, s_tbl, e_tbl, p_tbl, dt.tensor_type, wd.shape[1], 1, total_slots
+        )
+        output = fast_weighted_expert_sum(down, w_dev[:total_slots, 0], out_dtype)
+        if sync:
+            torch.xpu.synchronize(inputs.device)
+        return output
 
     def launch_part(part: str, x: torch.Tensor, top_k: int) -> torch.Tensor:
         from deepseek_triton_moe_fast import fast_ggml_moe_a8_triton
@@ -194,9 +339,12 @@ def _routed_experts_triton_batched(
         min=-swiglu_limit, max=swiglu_limit
     )
     down = launch_part("down", active, 1)
-    w_vec = torch.tensor(weights, dtype=torch.float32, device=inputs.device).unsqueeze(1)
-    output = (down.float() * w_vec).sum(dim=0, keepdim=True)
-    torch.xpu.synchronize(inputs.device)
+    for k_i, w_val in enumerate(weights):
+        w_np[k_i, 0] = w_val
+    w_dev[:slots].copy_(w_pin[:slots], non_blocking=True)
+    output = (down.float() * w_dev[:slots]).sum(dim=0, keepdim=True)
+    if sync:
+        torch.xpu.synchronize(inputs.device)
     return output
 
 
@@ -353,3 +501,190 @@ def routed_experts_two_devices(
             futures = [executor.submit(run, rank) for rank in (0, 1)]
             partials = [future.result() for future in futures]
     return (partials[0] + partials[1]).to(device=inputs.device, dtype=inputs.dtype)
+
+
+def routed_experts_three_devices(
+    pager: BoundedGGUFReader,
+    layer: int,
+    inputs: torch.Tensor,
+    expert_ids: Sequence[int],
+    routing_weights: Sequence[float],
+    *,
+    next_layer: int = -1,
+    next_expert_ids: Sequence[int] | None = None,
+    include_shexp: bool = False,
+    precomputed_host_inputs: torch.Tensor | None = None,
+    swiglu_limit: float = 10.0,
+    min_device_free_bytes: int = 512 * 1024**2,
+) -> torch.Tensor:
+    """Execute 6 routed experts (+ optional shexp) in parallel across B65, B60, and ROG B60."""
+    if torch.xpu.device_count() < 2:
+        raise RuntimeError("Two local XPU devices are required for 3-card dispatch")
+    if (
+        inputs.device.type not in ("cpu", "xpu")
+        or inputs.dtype not in (torch.float16, torch.bfloat16, torch.float32)
+        or inputs.ndim != 2
+        or inputs.shape[0] != 1
+        or not 2 <= len(expert_ids) <= 6
+        or len(expert_ids) != len(routing_weights)
+    ):
+        raise ValueError("Expected one token and two to six expert IDs and weights")
+
+    host_inputs = precomputed_host_inputs if precomputed_host_inputs is not None else inputs.cpu()
+    rog_client = getattr(pager, "rog_client", None)
+    rank_ids: list[list[int]] = [[], [], []]
+    rank_weights: list[list[float]] = [[], [], []]
+    for eid, weight in zip(expert_ids, routing_weights):
+        ei = index(eid)
+        s = ei % 3
+        if s == 2 and rog_client is None:
+            s = 0 if len(rank_ids[0]) <= len(rank_ids[1]) else 1
+        rank_ids[s].append(ei)
+        rank_weights[s].append(float(weight))
+
+    next_rog_eids: list[int] | None = None
+    if rog_client is not None and next_expert_ids and next_layer >= 0:
+        next_rog_eids = [index(neid) for neid in next_expert_ids if index(neid) % 3 == 2]
+
+    # Write 10 KiB request frame straight into kernel TCP send buffer (~10us, zero threads!)
+    rog_k = -1
+    if rog_client is not None and (rank_ids[2] or next_rog_eids):
+        rog_k = rog_client.send_async(
+            layer,
+            rank_ids[2],
+            rank_weights[2],
+            host_inputs,
+            next_layer=next_layer,
+            next_eids=next_rog_eids,
+        )
+
+    names = {p: f"blk.{layer}.ffn_{p}_exps.weight" for p in ("gate", "up", "down")}
+    shard_tier = getattr(pager, "shard_tier", None)
+    vram_cache = getattr(pager, "vram_cache", None)
+    use_fast_triton = (
+        pager.expert_backend == "triton"
+        and shard_tier is not None
+    )
+
+    out0_dev: torch.Tensor | None = None
+    out1_dev: torch.Tensor | None = None
+    ev1: torch.xpu.Event | None = None
+
+    ext_pin_pair = getattr(pager, "_ext_reduce_pin_bf16", None)
+    h_dim = host_inputs.shape[1]
+    if inputs.device == torch.device("xpu:0") and inputs.dtype == torch.bfloat16 and (
+        ext_pin_pair is None or ext_pin_pair[0].shape[1] != h_dim
+    ):
+        ext_pin = torch.empty((2, h_dim), dtype=torch.bfloat16, device="cpu", pin_memory=True)
+        ext_dev = torch.empty((2, h_dim), dtype=torch.bfloat16, device="xpu:0")
+        ev_obj = torch.xpu.Event()
+        rog_mv = memoryview(ext_pin[1].view(torch.uint16).numpy()).cast("B")
+        ext_pin_pair = (ext_pin, ext_dev, ev_obj, rog_mv)
+        setattr(pager, "_ext_reduce_pin_bf16", ext_pin_pair)
+
+    if use_fast_triton:
+        assert shard_tier is not None
+        has_sh0 = (0, layer) in shard_tier.shexp_slots
+        has_sh1 = (1, layer) in shard_tier.shexp_slots
+        sh_ready = include_shexp and (has_sh0 or has_sh1)
+        if sh_ready and has_sh0 and has_sh1:
+            # Prefer B65 (zero PCIe H2D/D2H!) unless B65 has strictly more routed experts than B60!
+            sh_on_0 = (not rank_ids[1]) or (len(rank_ids[0]) <= len(rank_ids[1]))
+            sh_on_1 = not sh_on_0
+        else:
+            sh_on_0 = sh_ready and has_sh0
+            sh_on_1 = sh_ready and has_sh1 and not sh_on_0
+
+        b60_dtype = torch.bfloat16 if ext_pin_pair is not None else torch.float32
+        # Enqueue B60 (xpu:1) FIRST + async 10 KiB BF16 pinned D2H copy!
+        if rank_ids[1] or sh_on_1:
+            with torch.xpu.device(1):
+                x1 = host_inputs.to("xpu:1", non_blocking=host_inputs.is_pinned())
+                out1_dev = _routed_experts_triton_batched(
+                    pager, layer, names, rank_ids[1], rank_weights[1], x1,
+                    swiglu_limit, min_device_free_bytes,
+                    include_shexp=sh_on_1, out_dtype=b60_dtype, sync=False,
+                )
+                if ext_pin_pair is not None:
+                    ext_pin_pair[0][0].copy_(out1_dev[0], non_blocking=True)
+                    ev1 = ext_pin_pair[2]
+                    ev1.record()
+
+        if rank_ids[0] or sh_on_0:
+            with torch.xpu.device(0):
+                x0 = inputs if inputs.device == torch.device("xpu:0") else host_inputs.to("xpu:0", non_blocking=False)
+                out0_dev = _routed_experts_triton_batched(
+                    pager, layer, names, rank_ids[0], rank_weights[0], x0,
+                    swiglu_limit, min_device_free_bytes,
+                    include_shexp=sh_on_0, out_dtype=inputs.dtype, sync=False,
+                )
+        elif include_shexp and not sh_ready:
+            from deepseek_xpu_linear import paged_matvec
+
+            with torch.xpu.device(0):
+                x0 = host_inputs.to("xpu:0")
+                g_sh = paged_matvec(pager, f"blk.{layer}.ffn_gate_shexp.weight", x0, min_device_free_bytes)
+                u_sh = paged_matvec(pager, f"blk.{layer}.ffn_up_shexp.weight", x0, min_device_free_bytes)
+                a_sh = F.silu(g_sh.clamp(max=swiglu_limit)) * u_sh.clamp(min=-swiglu_limit, max=swiglu_limit)
+                out0_dev = paged_matvec(pager, f"blk.{layer}.ffn_down_shexp.weight", a_sh, min_device_free_bytes).float()
+    else:
+        if rank_ids[0] or include_shexp:
+            with torch.xpu.device(0):
+                x0 = host_inputs.to("xpu:0")
+                out0_dev = torch.zeros((1, host_inputs.shape[1]), dtype=torch.float32, device="xpu:0")
+                if include_shexp:
+                    from deepseek_xpu_linear import paged_matvec
+
+                    g_sh = paged_matvec(pager, f"blk.{layer}.ffn_gate_shexp.weight", x0, min_device_free_bytes)
+                    u_sh = paged_matvec(pager, f"blk.{layer}.ffn_up_shexp.weight", x0, min_device_free_bytes)
+                    a_sh = F.silu(g_sh.clamp(max=swiglu_limit)) * u_sh.clamp(min=-swiglu_limit, max=swiglu_limit)
+                    out0_dev.add_(paged_matvec(pager, f"blk.{layer}.ffn_down_shexp.weight", a_sh, min_device_free_bytes).float())
+                if rank_ids[0]:
+                    out0_dev.add_(
+                        _routed_experts(
+                            pager, layer, x0, rank_ids[0], rank_weights[0],
+                            swiglu_limit=swiglu_limit, min_device_free_bytes=min_device_free_bytes,
+                        )
+                    )
+        if rank_ids[1]:
+            with torch.xpu.device(1):
+                out1_dev = _routed_experts(
+                    pager, layer, host_inputs.to("xpu:1"), rank_ids[1], rank_weights[1],
+                    swiglu_limit=swiglu_limit, min_device_free_bytes=min_device_free_bytes,
+                )
+
+    # Zero-CPU-cast pinned BF16 DMA + 1-launch GPU reduction on xpu:0!
+    if inputs.device == torch.device("xpu:0") and ext_pin_pair is not None:
+        from deepseek_triton_moe_fast import fast_reduce_3card_moe
+
+        ext_pin, ext_dev, _, rog_mv = ext_pin_pair
+        has_2 = rog_client.recv_into_mv(rog_k, rog_mv) if (rog_k >= 0 and rog_client is not None) else False
+        has_1 = False
+        if ev1 is not None:
+            ev1.synchronize()
+            has_1 = True
+        elif out1_dev is not None:
+            with torch.xpu.device(1):
+                ext_pin[0].copy_(out1_dev[0].to(torch.bfloat16), non_blocking=False)
+            has_1 = True
+        with torch.xpu.device(0):
+            if has_1 and has_2:
+                ext_dev.copy_(ext_pin, non_blocking=True)
+            elif has_1:
+                ext_dev[0].copy_(ext_pin[0], non_blocking=True)
+            elif has_2:
+                ext_dev[1].copy_(ext_pin[1], non_blocking=True)
+            if out0_dev is None and not has_1 and not has_2:
+                return torch.zeros((1, h_dim), dtype=inputs.dtype, device="xpu:0")
+            return fast_reduce_3card_moe(out0_dev, ext_dev, has_1, has_2, inputs.dtype)
+
+    acc = torch.zeros((1, host_inputs.shape[1]), dtype=torch.float32)
+    if out0_dev is not None:
+        with torch.xpu.device(0):
+            acc.add_(out0_dev.cpu())
+    if out1_dev is not None:
+        with torch.xpu.device(1):
+            acc.add_(out1_dev.cpu())
+    if rog_k >= 0 and rog_client is not None:
+        acc.add_(rog_client.recv_async(rog_k))
+    return acc.to(device=inputs.device, dtype=inputs.dtype)

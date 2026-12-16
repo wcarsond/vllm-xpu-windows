@@ -19,6 +19,7 @@ def mhc_pre_delayed(
     previous_mix: torch.Tensor | None,
     *,
     min_device_free_bytes: int = 512 * 1024**2,
+    norm_weight: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     if (
         layer < 0
@@ -69,10 +70,23 @@ def mhc_pre_delayed(
                     if fn_cached.dtype == torch.float32
                     else ggml_dequantize(fn_cached, tensor.tensor_type, 24, width, torch.float32)
                 )
-                return mhc_pre_delayed_torch(
+                if getattr(pager, "expert_backend", "auto") == "triton":
+                    from deepseek_triton_moe_fast import fast_mhc_pre_delayed
+
+                    return fast_mhc_pre_delayed(
+                        residual, fn, scale_dev, base_dev,
+                        epsilon, hc_epsilon, hc_epsilon, 2.0, iterations,
+                        pre_mix=previous_mix, norm_weight=norm_weight, norm_eps=epsilon,
+                    )
+                p, c, h, n = mhc_pre_delayed_torch(
                     residual, fn, scale_dev, base_dev,
                     epsilon, hc_epsilon, hc_epsilon, 2.0, iterations, pre_mix=previous_mix,
                 )
+                if norm_weight is not None:
+                    from deepseek_xpu_attention import _normalize
+
+                    h = _normalize(h, norm_weight, epsilon)
+                return p, c, h, n
     packed = pager.read_matrix_rows(prefix + "fn.weight", 0, 24)
     scale = torch.from_numpy(pager.read_f32_tensor(prefix + "scale.weight"))
     base = torch.from_numpy(pager.read_f32_tensor(prefix + "base.weight"))
@@ -86,7 +100,12 @@ def mhc_pre_delayed(
             torch.from_numpy(packed).to(residual.device),
             tensor.tensor_type, 24, width, torch.float32,
         )
-        return mhc_pre_delayed_torch(
+        p, c, h, n = mhc_pre_delayed_torch(
             residual, fn, scale.to(residual.device), base.to(residual.device),
             epsilon, hc_epsilon, hc_epsilon, 2.0, iterations, pre_mix=previous_mix,
         )
+        if norm_weight is not None:
+            from deepseek_xpu_attention import _normalize
+
+            h = _normalize(h, norm_weight, epsilon)
+        return p, c, h, n
