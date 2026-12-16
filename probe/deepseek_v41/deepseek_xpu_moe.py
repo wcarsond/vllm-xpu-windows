@@ -185,3 +185,51 @@ def moe_forward(
             pager, f"blk.{layer}.ffn_down_shexp.weight", active, min_device_free_bytes
         ).cpu()
     return (routed.float() + shared.float()).to(device=inputs.device, dtype=inputs.dtype)
+
+
+def moe_forward_multi(
+    pager: BoundedGGUFReader,
+    layer: int,
+    inputs_m: torch.Tensor,
+    *,
+    min_device_free_bytes: int = 512 * 1024**2,
+) -> torch.Tensor:
+    """Batched M <= 4 MoE forward across B65, B60, and ROG B60."""
+    m_rows = inputs_m.shape[0]
+    if m_rows == 1:
+        return moe_forward(pager, layer, inputs_m, min_device_free_bytes=min_device_free_bytes)
+    shard_tier = getattr(pager, "shard_tier", None)
+    xpu_rb = _cached_router_xpu(pager, layer, inputs_m.device) if shard_tier is not None else None
+    if (
+        shard_tier is not None
+        and xpu_rb is not None
+        and inputs_m.device.type == "xpu"
+        and getattr(pager, "expert_backend", "auto") == "triton"
+        and m_rows <= 8192
+    ):
+        from deepseek_triton_moe_fast import fast_route_tokens_multi_xpu
+        from deepseek_xpu_experts import routed_experts_multi_three_devices
+
+        all_ids, all_wts, pinned_m = fast_route_tokens_multi_xpu(
+            inputs_m, xpu_rb[0], xpu_rb[1], xpu_rb[2], copy_host=True
+        )
+        assert pinned_m is not None
+        if m_rows <= 16:
+            unique_all = list(dict.fromkeys(e for r in all_ids for e in r))
+            if not shard_tier.try_fast_prepare(layer, unique_all):
+                shard_tier.prepare(layer, unique_all, next_expert_ids=None)
+        else:
+            shard_tier._wait_inflight()
+        return routed_experts_multi_three_devices(
+            pager,
+            layer,
+            inputs_m,
+            all_ids,
+            all_wts,
+            precomputed_host_inputs=pinned_m,
+            min_device_free_bytes=min_device_free_bytes,
+        )
+    return torch.cat(
+        [moe_forward(pager, layer, inputs_m[i : i + 1], min_device_free_bytes=min_device_free_bytes) for i in range(m_rows)],
+        dim=0,
+    )

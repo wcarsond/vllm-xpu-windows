@@ -49,6 +49,35 @@ def embed_token(
         return embedding.to(device=device, dtype=dtype).unsqueeze(1).repeat(1, 4, 1)
 
 
+def embed_tokens_multi(
+    pager: BoundedGGUFReader,
+    tokens: list[int],
+    device: torch.device | str,
+    *,
+    dtype: torch.dtype = torch.bfloat16,
+) -> torch.Tensor:
+    device = torch.device(device)
+    m_rows = len(tokens)
+    if m_rows == 1:
+        return embed_token(pager, tokens[0], device, dtype=dtype)
+    tensor = pager.tensors["token_embd.weight"]
+    vram_cache = getattr(pager, "vram_cache", None)
+    if vram_cache is not None and device.index == vram_cache.primary_device:
+        resident = vram_cache.get_dense_matrix("token_embd.weight")
+        if resident is not None:
+            with torch.xpu.device(device.index):
+                tok_t = torch.tensor(tokens, dtype=torch.int64, device=device)
+                emb = ggml_dequantize(
+                    resident.index_select(0, tok_t),
+                    tensor.tensor_type,
+                    m_rows,
+                    int(tensor.shape[0]),
+                    dtype,
+                )
+                return emb.unsqueeze(1).repeat(1, 4, 1)
+    return torch.cat([embed_token(pager, t, device, dtype=dtype) for t in tokens], dim=0)
+
+
 def output_hidden(
     pager: BoundedGGUFReader,
     residual: torch.Tensor,
@@ -82,6 +111,25 @@ def output_hidden(
 
             return fast_mhc_output_norm(residual, final_mix, weight, epsilon)
         hidden = (final_mix.unsqueeze(-1) * residual.float()).sum(dim=1).to(residual.dtype)
+        return _normalize(hidden, weight, epsilon)
+
+
+def output_hidden_multi(
+    pager: BoundedGGUFReader,
+    residuals_m: torch.Tensor,
+    final_mixes_m: torch.Tensor,
+) -> torch.Tensor:
+    epsilon = float(
+        pager.reader.fields["deepseek41.attention.layer_norm_rms_epsilon"].contents()
+    )
+    read_f32_xpu = getattr(pager, "read_f32_xpu", None)
+    weight = (
+        read_f32_xpu("output_norm.weight", residuals_m.device)
+        if read_f32_xpu is not None
+        else torch.from_numpy(pager.read_f32_tensor("output_norm.weight")).to(residuals_m.device)
+    )
+    with torch.xpu.device(residuals_m.device.index):
+        hidden = (final_mixes_m.unsqueeze(-1) * residuals_m.float()).sum(dim=1).to(residuals_m.dtype)
         return _normalize(hidden, weight, epsilon)
 
 

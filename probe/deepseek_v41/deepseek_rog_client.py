@@ -23,6 +23,7 @@ CMD_EXEC = 1
 CMD_PING = 2
 CMD_STATS = 3
 CMD_RESET_STATS = 4
+CMD_EXEC_MULTI = 5
 
 
 def _mac(key: bytes, label: bytes, a: bytes, b: bytes) -> bytes:
@@ -88,7 +89,7 @@ class RogMoEClient:
         self._out_mv = memoryview(self._out_t.numpy()).cast("B")
         self._ack_buf = bytearray(1)
         self._ack_mv = memoryview(self._ack_buf)
-        self._send_buf = bytearray(64 + hidden_size * 2)
+        self._send_buf = bytearray(524288 + 8192 * hidden_size * 2)
         self._send_mv = memoryview(self._send_buf)
 
     def _handshake(self) -> None:
@@ -154,6 +155,45 @@ class RogMoEClient:
             return True
         _recv_into(self._sock, self._ack_mv, 1)
         return False
+
+    def send_multi_async(
+        self,
+        layer: int,
+        per_tok_eids: list[list[int]],
+        per_tok_weights: list[list[float]],
+        host_inputs_m_cpu: torch.Tensor,
+    ) -> int:
+        """Send M <= 4 tokens' Shard-2 MoE request in ONE zero-alloc TCP frame."""
+        m_rows = len(per_tok_eids)
+        tot_k = sum(len(r) for r in per_tok_eids)
+        if tot_k == 0 or m_rows == 0:
+            return -1
+        struct.pack_into("<BHBhB", self._send_buf, 0, CMD_EXEC_MULTI, layer, m_rows if m_rows < 256 else 0, m_rows, 0)
+        off = 7
+        struct.pack_into(f"<{m_rows}B", self._send_buf, off, *(len(r) for r in per_tok_eids))
+        off += m_rows
+        flat_e = [e for r in per_tok_eids for e in r]
+        flat_w = [w for r in per_tok_weights for w in r]
+        struct.pack_into(f"<{tot_k}H", self._send_buf, off, *flat_e)
+        off += tot_k * 2
+        struct.pack_into(f"<{tot_k}f", self._send_buf, off, *flat_w)
+        off += tot_k * 4
+        bf16_cpu = (
+            host_inputs_m_cpu
+            if host_inputs_m_cpu.dtype == torch.bfloat16
+            else host_inputs_m_cpu.to(torch.bfloat16)
+        ).contiguous()
+        xb = m_rows * self.hidden_size * 2
+        self._send_mv[off : off + xb] = memoryview(bf16_cpu.view(torch.uint16).numpy()).cast("B")
+        off += xb
+        self._sock.sendall(self._send_mv[:off])
+        return m_rows
+
+    def recv_multi_into_mv(self, m_rows: int, dst_mv: memoryview) -> bool:
+        if m_rows <= 0:
+            return False
+        _recv_into(self._sock, dst_mv, m_rows * self.hidden_size * 2)
+        return True
 
     def recv_async(self, k: int) -> torch.Tensor:
         """Read pending BF16 response (10 KiB) for a prior send_async(k), returning float32."""

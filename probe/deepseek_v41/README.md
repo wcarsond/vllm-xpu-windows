@@ -658,3 +658,14 @@ across three Intel Arc Battlemage GPUs while keeping attention and KV caches
   `20.42 s` wall (`2.345 decode tokens/s`, `98.5%` memory hit rate on `ROG`),
   maintaining `>= 14.16 GiB` free system commit and `>= 29.61 GiB` free
   physical RAM throughout.
+- **256K Long-Context & Live Hermes Serving (`serve_deepseek_v41.py`, `run-deepseek-v41-server.input.cmd`):**
+  `RingWindowCache` (`256`-slot ring for all 40 SWA layers) + 4 paged compressed
+  MLA source layers (`[2, 8, 14, 20]`) provide `294,912` physical KV tokens
+  (`max_model_len=262144`) in `1.41 GiB` VRAM. Non-evicting 3-card `BM=32`
+  16-expert wave prefill (`max_num_batched_tokens=8192`, `unbuffered`/`O_DIRECT`
+  wave handles + OS-cached `M=1` decode handles, `--speculative none`) measured
+  whole-model uncached `PP` of **`30.89 tok/s`** (`1,827` tokens), **`56.79 tok/s`**
+  (`3,741` tokens), **`75.44 tok/s`** (`7,474` tokens in `99.07 s`, `1.16 -> 1.34 tok/s`
+  `TG`), and **`66.68 tok/s` `PP` + `1.23 tok/s` `TG`** (`1.59 tok/s` tail) on a
+  live **`15,015`-prompt + `195`-output** Hermes agent turn (`383.70 s` end-to-end).
+

@@ -63,8 +63,25 @@ class PagedModel:
             for layer in range(len(self.sources.layout.ratios))
         ]
         self.history: list[int] = []
+        self.all_tokens: list[int] = []
         self.position = 0
         self.valid = True
+
+    def rewind(self, new_position: int) -> None:
+        if not self.valid:
+            raise RuntimeError("The sequence failed and must be discarded")
+        if new_position < 0 or new_position > self.position:
+            raise ValueError("Invalid model rewind position")
+        if new_position == self.position:
+            return
+        for attn in self.attention:
+            attn.rewind(new_position)
+        self.sources.rewind(new_position)
+        all_toks = list(getattr(self, "all_tokens", ()))[:new_position]
+        self.all_tokens = all_toks
+        n_hist = self.hash.ngram_size - 1
+        self.history = all_toks[-n_hist:] if n_hist > 0 else []
+        self.position = new_position
 
     @torch.inference_mode()
     def forward(self, token: int, *, project_logits: bool = True) -> torch.Tensor:
@@ -110,10 +127,124 @@ class PagedModel:
                     )
                 else:
                     output = output_hidden(self.pager, residual, previous)
+                all_toks = getattr(self, "all_tokens", None)
+                if all_toks is None:
+                    all_toks = []
+                    self.all_tokens = all_toks
+                all_toks.append(token)
                 self.history.append(token)
                 self.history = self.history[-(self.hash.ngram_size - 1) :]
                 self.position += 1
                 return output
+        except BaseException:
+            self.valid = False
+            raise
+
+    @torch.inference_mode()
+    def forward_multi(self, tokens: list[int], *, project_logits: bool = False) -> torch.Tensor:
+        """Batched forward for 2 <= M <= 4 consecutive tokens on Xe2 BM=4 tiles + 3-card MoE."""
+        from deepseek_xpu_decoder import decoder_layer_multi
+
+        m_rows = len(tokens)
+        if m_rows == 1:
+            return self.forward(tokens[0], project_logits=project_logits)
+        if not self.valid:
+            raise RuntimeError("The sequence failed and must be discarded")
+        if self.position + m_rows > self.max_positions:
+            raise ValueError("Sequence exceeds its configured position limit")
+        vocab = self.pager.tensors["token_embd.weight"].data.shape[0]
+        tok_ints = [index(t) for t in tokens]
+        if any(t < 0 or t >= vocab for t in tok_ints):
+            raise ValueError("Token ID is outside the vocabulary")
+        try:
+            n_hist = self.hash.ngram_size - 1
+            sim_hist = list(self.history)
+            engram_by_layer_m: dict[int, list[list[int]]] = {lid: [] for lid in self.hash.layer_ids}
+            all_engram_rows: list[int] = []
+            for t in tok_ints:
+                for lid in self.hash.layer_ids:
+                    r_ids = self.hash.hash_token(t, sim_hist, lid)
+                    engram_by_layer_m[lid].append(r_ids)
+                    all_engram_rows.extend(r_ids)
+                sim_hist.append(t)
+                if n_hist > 0:
+                    sim_hist = sim_hist[-n_hist:]
+                else:
+                    sim_hist = []
+            prefetch_engram = getattr(self.pager, "prefetch_engram_rows", None)
+            if prefetch_engram is not None and all_engram_rows:
+                prefetch_engram(all_engram_rows)
+
+            start_pos = self.position
+            with torch.xpu.device(self.device.index):
+                if m_rows > 8:
+                    from deepseek_xpu_decoder import decoder_layer_multi_batched
+                    from deepseek_xpu_model_io import embed_tokens_multi, output_hidden_multi
+
+                    residuals_m = embed_tokens_multi(
+                        self.pager, tok_ints, self.device, dtype=self.dtype
+                    )
+                    prev_mix_m: torch.Tensor | None = None
+                    self.sources.begin_multi(start_pos, m_rows)
+                    for layer, attention in enumerate(self.attention):
+                        eng_m = engram_by_layer_m.get(layer)
+                        resolve_m = (
+                            partial(self.sources.resolve_multi, layer)
+                            if self.sources.layout.ratios[layer] else None
+                        )
+                        residuals_m, prev_mix_m = decoder_layer_multi_batched(
+                            self.pager, layer, start_pos, residuals_m, prev_mix_m, attention,
+                            engram_rows_per_tok=eng_m, resolve_compressed_multi=resolve_m,
+                        )
+                        if m_rows >= 512 and (layer == 0 or layer == 39):
+                            torch.xpu.empty_cache()
+                    self.sources.finish_multi(m_rows)
+                    assert prev_mix_m is not None
+                    hidden_m = output_hidden_multi(self.pager, residuals_m, prev_mix_m)
+                    del residuals_m
+                    if project_logits:
+                        from deepseek_xpu_attention import _dense_proj_multi
+
+                        out_cat = _dense_proj_multi(
+                            self.pager, "output.weight", hidden_m, self.min_device_free_bytes
+                        )
+                    else:
+                        out_cat = hidden_m
+                    if m_rows >= 128:
+                        torch.xpu.empty_cache()
+                else:
+                    residuals = [embed_token(self.pager, t, self.device, dtype=self.dtype) for t in tok_ints]
+                    prev_mixes: list[torch.Tensor | None] = [None] * m_rows
+                    self.sources.begin_multi(start_pos, m_rows)
+                    for layer, attention in enumerate(self.attention):
+                        eng_m = engram_by_layer_m.get(layer)
+                        resolve_m = (
+                            partial(self.sources.resolve_multi, layer)
+                            if self.sources.layout.ratios[layer] else None
+                        )
+                        residuals, prev_mixes = decoder_layer_multi(
+                            self.pager, layer, start_pos, residuals, prev_mixes, attention,
+                            engram_rows_per_tok=eng_m, resolve_compressed_multi=resolve_m,
+                        )
+                    self.sources.finish_multi(m_rows)
+                    outs = []
+                    for i in range(m_rows):
+                        pm = prev_mixes[i]
+                        assert pm is not None
+                        if project_logits:
+                            outs.append(output_logits(self.pager, residuals[i], pm, min_device_free_bytes=self.min_device_free_bytes))
+                        else:
+                            outs.append(output_hidden(self.pager, residuals[i], pm))
+                    out_cat = torch.cat(outs, dim=0)
+
+                all_toks = getattr(self, "all_tokens", None)
+                if all_toks is None:
+                    all_toks = []
+                    self.all_tokens = all_toks
+                all_toks.extend(tok_ints)
+                self.history = sim_hist
+                self.position += m_rows
+                return out_cat
         except BaseException:
             self.valid = False
             raise

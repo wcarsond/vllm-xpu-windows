@@ -2,7 +2,12 @@ import unittest
 
 import torch
 
-from deepseek_xpu_block_cache import BlockCompressedCache, BlockWindowCache
+from deepseek_xpu_block_cache import (
+    BlockCompressedCache,
+    BlockWindowCache,
+    PagedBlockPool,
+    RingWindowCache,
+)
 
 
 class BlockWindowCacheTests(unittest.TestCase):
@@ -50,6 +55,36 @@ class BlockWindowCacheTests(unittest.TestCase):
         self.assertEqual(actual_keys[:, 0, 0].tolist(), [10, 20])
         self.assertEqual(blocks[3, 1, 0, 0].item(), 1)
         self.assertEqual(keys[1, 1, 0, 0].item(), 20)
+        self.assertFalse(cache.is_zero_copy)
+
+    def test_ring_window_wraparound_rewind_and_zero_copy_compressed_slice(self):
+        blocks = torch.zeros(40, 16, 1, 512)
+        keys = torch.zeros(40, 16, 1, 128)
+        pool = PagedBlockPool(None, {1: (blocks, keys)}, [0, 2], window=128)
+        req = pool.new_request()
+        req.set_block_table(list(range(1, 25)))
+        self.assertIsInstance(req.windows[0], RingWindowCache)
+        self.assertTrue(req.compressed[1].is_zero_copy)
+
+        row = lambda value: torch.full((1, 1, 512), float(value), dtype=torch.float32)
+        key = lambda value: torch.full((1, 1, 128), float(value), dtype=torch.float32)
+        for pos in range(300):
+            req.windows[0].commit(pos, row(pos))
+            if pos % 2 == 1:
+                req.compressed[1].append(pos, row(pos), key(pos * 10))
+
+        # Simulate 8 speculative draft commits beyond pos=300, then verify pos=300 history is intact!
+        for draft_pos in range(300, 308):
+            req.windows[0].commit(draft_pos, row(99999))
+        hist = req.windows[0].history(300, row(300))[:, 0, 0].tolist()
+        self.assertEqual(hist, list(range(300 - 127, 301)))
+
+        c_rows, c_keys = req.compressed[1].read()
+        self.assertEqual(c_rows.shape, (150, 1, 512))
+        self.assertEqual(c_rows[:, 0, 0].tolist(), list(range(1, 300, 2)))
+        self.assertEqual(c_keys[:, 0, 0].tolist(), [p * 10 for p in range(1, 300, 2)])
+        # Verify zero-copy view shares storage with underlying physical blocks
+        self.assertEqual(c_rows.untyped_storage().data_ptr(), blocks.untyped_storage().data_ptr())
 
 
 if __name__ == "__main__":

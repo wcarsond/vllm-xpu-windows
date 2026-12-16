@@ -48,6 +48,22 @@ class _FakeRogEngine:
     def __init__(self) -> None:
         self.calls: list[tuple[int, list[int], list[float], int, list[int] | None]] = []
         self.vram_hits = 7
+        self._m_pack_pin = torch.zeros((16 * self.hidden_size * 2 + 256,), dtype=torch.uint8)
+
+    def execute_multi(
+        self,
+        layer: int,
+        per_tok_eids: list[list[int]],
+        per_tok_weights: list[list[float]],
+        m_rows: int,
+    ) -> torch.Tensor:
+        xb = m_rows * self.hidden_size * 2
+        xm = self._m_pack_pin[:xb].view(torch.bfloat16).view(m_rows, self.hidden_size).float()
+        outs = []
+        for m_i in range(m_rows):
+            sc = sum(per_tok_weights[m_i]) * float(layer + 1)
+            outs.append((xm[m_i : m_i + 1] * sc).to(torch.bfloat16))
+        return torch.cat(outs, dim=0)
 
     def execute(
         self,
@@ -120,6 +136,17 @@ class ThreeWayAndRogTests(unittest.TestCase):
                     self.assertEqual(st["calls"], 2)
                     cli.reset_stats()
                     self.assertEqual(cli.stats()["vram_hits"], 0)
+
+                    # Multi-token (M=3) CMD_EXEC_MULTI framing & reply
+                    xm = torch.arange(48, dtype=torch.float32).reshape(3, 16).to(torch.bfloat16)
+                    rx_t = torch.empty((3, 16), dtype=torch.bfloat16)
+                    rx_mv = memoryview(rx_t.view(torch.uint16).numpy()).cast("B")
+                    mr = cli.send_multi_async(2, [[2, 5], [], [8]], [[0.5, 0.5], [], [0.25]], xm)
+                    self.assertEqual(mr, 3)
+                    self.assertTrue(cli.recv_multi_into_mv(mr, rx_mv))
+                    torch.testing.assert_close(rx_t[0].float(), xm[0].float() * 3.0)
+                    torch.testing.assert_close(rx_t[1].float(), torch.zeros(16))
+                    torch.testing.assert_close(rx_t[2].float(), xm[2].float() * 0.75)
                 finally:
                     cli.close()
             finally:
@@ -327,6 +354,82 @@ class ThreeWayAndRogTests(unittest.TestCase):
                 np.testing.assert_array_equal(wg[1].reshape(-1).numpy(), gold[3])
             finally:
                 tier.close()
+
+    def test_block_window_shrink_and_batch_rewind_support_speculative_rollback(self) -> None:
+        from deepseek_xpu_batch import PagedBatch
+        from deepseek_xpu_block_cache import BlockWindowCache
+
+        bw = BlockWindowCache(torch.zeros((8, 4, 1, 512), dtype=torch.bfloat16), window=8)
+        bw.set_block_table([1, 3, 5])
+        # Speculative block release shrinks trailing unaccepted block without remapping live blocks
+        bw.set_block_table([1, 3])
+        self.assertEqual(bw.table, (1, 3))
+        with self.assertRaisesRegex(ValueError, "remap"):
+            bw.set_block_table([1, 4])
+
+        # Verify PagedBatch(..., allow_rewind=True) rewinds rejected draft positions cleanly
+        fake_pager = SimpleNamespace(tensors={"token_embd.weight": SimpleNamespace(data=np.zeros((16, 4)))})
+        recorded: list[tuple[str, int]] = []
+
+        class _FakeModel:
+            def __init__(self, *a, **kw):
+                self.position = 0
+                self.max_positions = 32
+                self.valid = True
+                self.seen: list[int] = []
+
+            def rewind(self, new_pos: int) -> None:
+                recorded.append(("rewind", new_pos))
+                self.seen = self.seen[:new_pos]
+                self.position = new_pos
+
+            def forward(self, tok: int, *, project_logits: bool = True) -> torch.Tensor:
+                self.seen.append(tok)
+                self.position += 1
+                return torch.tensor([[float(tok), float(self.position - 1)]])
+
+        with patch("deepseek_xpu_batch.PagedModel", _FakeModel):
+            batch = PagedBatch(fake_pager, max_positions=32, max_requests=2, allow_rewind=True)  # type: ignore[arg-type]
+            batch.add_request("r1")
+            out1 = batch.forward(["r1"], [4], [1, 2, 3, 4], [0, 1, 2, 3])
+            self.assertEqual(out1.shape, (4, 2))
+            # Reject drafts at pos 2, 3 -> next step starts at pos 2!
+            out2 = batch.forward(["r1"], [2], [9, 10], [2, 3])
+            self.assertEqual(recorded, [("rewind", 2)])
+            self.assertEqual(batch.requests["r1"].seen, [1, 2, 9, 10])
+            self.assertEqual(out2.tolist(), [[9.0, 2.0], [10.0, 3.0]])
+
+    @unittest.skipUnless(hasattr(torch, "xpu") and torch.xpu.is_available(), "XPU required")
+    def test_router_negative_logits_do_not_underflow_to_nan(self) -> None:
+        import torch.nn.functional as F
+        from deepseek_triton_moe_fast import fast_route_token_xpu, fast_route_tokens_multi_xpu
+
+        dev = torch.device("xpu:0")
+        torch.manual_seed(42)
+        x = torch.ones((8, 5120), dtype=torch.bfloat16, device=dev)
+        gate = -0.008 * torch.ones((384, 5120), dtype=torch.float32, device=dev) + 1e-4 * torch.randn(
+            (384, 5120), device=dev
+        )
+        bias = torch.randn((384,), dtype=torch.float32, device=dev)
+        gate_t = gate.T.contiguous()
+
+        ids_m, wts_m, _ = fast_route_tokens_multi_xpu(x, gate, bias, gate_t, copy_host=False)
+        ids_1, wts_1, _ = fast_route_token_xpu(x[:1], gate, bias, gate_t_xpu=gate_t, copy_host=False)
+
+        scores_ref = F.softplus(F.linear(x[:1].float().cpu(), gate.cpu())).sqrt()
+        ids_ref = (scores_ref + bias.cpu()).topk(6, dim=-1).indices
+        w_ref = scores_ref.gather(1, ids_ref)
+        w_ref_list = (w_ref / w_ref.sum(dim=-1, keepdim=True) * 1.5)[0].tolist()
+
+        self.assertTrue(all(0 <= e < 384 for row in ids_m for e in row))
+        self.assertEqual(ids_m[0], ids_ref[0].tolist())
+        self.assertEqual(ids_1, ids_ref[0].tolist())
+        for got, exp in zip(wts_m[0], w_ref_list):
+            self.assertTrue(np.isfinite(got))
+            self.assertAlmostEqual(got, exp, places=4)
+        for got, exp in zip(wts_1, w_ref_list):
+            self.assertTrue(np.isfinite(got))
+            self.assertAlmostEqual(got, exp, places=4)
 
 
 if __name__ == "__main__":

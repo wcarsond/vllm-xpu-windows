@@ -109,3 +109,54 @@ def mhc_pre_delayed(
 
             h = _normalize(h, norm_weight, epsilon)
         return p, c, h, n
+
+
+def mhc_pre_delayed_multi(
+    pager: BoundedGGUFReader,
+    layer: int,
+    branch: Literal["attn", "ffn"],
+    residuals_m: torch.Tensor,
+    previous_mixes_m: torch.Tensor | None,
+    *,
+    min_device_free_bytes: int = 512 * 1024**2,
+    norm_weight: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Batched [M, 4, H] delayed mHC pre-mixing + Sinkhorn + RMSNorm across M tokens."""
+    fields = pager.reader.fields
+    epsilon = float(fields["deepseek41.attention.layer_norm_rms_epsilon"].contents())
+    hc_epsilon = float(fields["deepseek41.hyper_connection.epsilon"].contents())
+    iterations = int(fields["deepseek41.hyper_connection.sinkhorn_iterations"].contents())
+    prefix = f"blk.{layer}.hc_{branch}_"
+    tensor = pager.tensors[prefix + "fn.weight"]
+    width = residuals_m.shape[-1] * 4
+    vram_cache = getattr(pager, "vram_cache", None)
+    with torch.xpu.device(residuals_m.device.index):
+        cached = (
+            vram_cache.get_mhc(layer, branch)
+            if vram_cache is not None and residuals_m.device.index == vram_cache.primary_device
+            else None
+        )
+        if cached is not None:
+            fn_cached, scale_dev, base_dev = cached
+            fn = (
+                fn_cached
+                if fn_cached.dtype == torch.float32
+                else ggml_dequantize(fn_cached, tensor.tensor_type, 24, width, torch.float32)
+            )
+        else:
+            packed = pager.read_matrix_rows(prefix + "fn.weight", 0, 24)
+            scale_dev = torch.from_numpy(pager.read_f32_tensor(prefix + "scale.weight")).to(residuals_m.device)
+            base_dev = torch.from_numpy(pager.read_f32_tensor(prefix + "base.weight")).to(residuals_m.device)
+            fn = ggml_dequantize(
+                torch.from_numpy(packed).to(residuals_m.device),
+                tensor.tensor_type, 24, width, torch.float32,
+            )
+        p, c, h, n = mhc_pre_delayed_torch(
+            residuals_m, fn, scale_dev, base_dev,
+            epsilon, hc_epsilon, hc_epsilon, 2.0, iterations, pre_mix=previous_mixes_m,
+        )
+        if norm_weight is not None:
+            from deepseek_xpu_attention import _normalize
+
+            h = _normalize(h, norm_weight, epsilon)
+        return p, c, h, n

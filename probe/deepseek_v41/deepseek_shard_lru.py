@@ -78,19 +78,42 @@ class ShardExpertTier:
         self.max_record_stride = max(lay["record_stride"] for lay in self.layer_layouts)
         self.slot_bytes = self.max_gate_bytes + self.max_up_bytes + self.max_down_bytes
 
-        # Open persistent unbuffered OVERLAPPED handles per local shard (C: shard0, M: shard1)
+        # Open unbuffered handles for PP waves (11.1 GB/s, zero OS RAM thrash) + buffered handles for TG decode (34.8 GiB DDR5 cache!)
+        unbuf_io = os.environ.get("DEEPSEEK_EXPERT_UNBUFFERED", "1") != "0"
         self.shard_handles: dict[int, list[int]] = {}
+        self.decode_handles: dict[int, list[int]] = {}
         for s in self.local_shards:
             spath = meta["shards"][str(s)]
             self.shard_handles[s] = [
-                open_readonly_cursor(spath, unbuffered=True)
+                open_readonly_cursor(spath, unbuffered=unbuf_io)
+                for _ in range(max(1, cursors_per_shard))
+            ]
+            self.decode_handles[s] = [
+                open_readonly_cursor(spath, unbuffered=False)
                 for _ in range(max(1, cursors_per_shard))
             ]
 
-        # 2-bank pinned DMA arena for urgent misses + L+1 speculative prefetch
-        self.slots_per_bank = max_experts_per_layer
+        self.gguf_unbuf_handles: list[int] = []
+        gguf_file = getattr(pager, "_initial_file", None)
+        gguf_name = getattr(gguf_file, "name", None)
+        if unbuf_io and isinstance(gguf_name, str) and os.path.isfile(gguf_name):
+            try:
+                self.gguf_unbuf_handles = [
+                    open_readonly_cursor(gguf_name, unbuffered=True)
+                    for _ in range(max(1, cursors_per_shard))
+                ]
+            except OSError:
+                self.gguf_unbuf_handles = []
+
+        rog_priors = meta.get("ranked_priors", {}).get("2", [])
+        self.rog_hot_set: set[tuple[int, int]] = {
+            (int(lr), int(er)) for lr, er, _sc in rog_priors[:1373]
+        }
+
+        # 64-slot pinned 4KiB-aligned DMA arena (Shard 0: [0..15]/[16..31], Shard 1: [32..47]/[48..63])
+        self.slots_per_bank = max(32, max_experts_per_layer) if vram_budget_bytes > 0 else max_experts_per_layer
         self.total_dma_slots = self.slots_per_bank * 2
-        self.dma_stride = ((self.max_record_stride + ALIGNMENT - 1) // ALIGNMENT) * ALIGNMENT
+        self.dma_stride = ((self.max_record_stride + 4 * ALIGNMENT - 1) // ALIGNMENT) * ALIGNMENT
         self.dma_bytes = self.total_dma_slots * self.dma_stride
         self.dma_ptr = 0
         self.dma_tensor: torch.Tensor | None = None
@@ -162,6 +185,8 @@ class ShardExpertTier:
         self.dn_slabs: dict[tuple[int, int], torch.Tensor] = {}
         self.vram_lrus_q: dict[tuple[int, int], _SegmentedLRU] = {}
         self.free_vram_slots_q: dict[tuple[int, int], list[int]] = {}
+        self.scratch_base_q: dict[tuple[int, int], int] = {}
+        self.num_scratch_slots = max(16, max_experts_per_layer + 1) if vram_budget_bytes > 0 else (max_experts_per_layer + 1)
         self.shexp_slots: dict[int, int] = {}
         self.vram_lrus: dict[int, _SegmentedLRU] = {s: _SegmentedLRU(0) for s in self.local_shards}
         self.free_vram_slots: dict[int, list[int]] = {s: [] for s in self.local_shards}
@@ -190,7 +215,7 @@ class ShardExpertTier:
                 )
                 sh_extra = {dq: g["count"] for dq, g in self.qgroups.items()}
                 reserve_b = sum(
-                    (sh_extra[dq] + max_experts_per_layer + 1) * g["slot_bytes"]
+                    (sh_extra[dq] + self.num_scratch_slots) * g["slot_bytes"]
                     for dq, g in self.qgroups.items()
                 )
                 lru_dev_b = max(0, dev_budget - reserve_b)
@@ -198,7 +223,8 @@ class ShardExpertTier:
                     for dq, g in sorted(self.qgroups.items()):
                         q_share = int(lru_dev_b * (g["count"] / max(1, total_q_layers)))
                         nslots = q_share // g["slot_bytes"]
-                        total_s = nslots + sh_extra[dq] + max_experts_per_layer + 1
+                        total_s = nslots + sh_extra[dq] + self.num_scratch_slots
+                        self.scratch_base_q[(s, dq)] = nslots + sh_extra[dq]
                         self.gu_slabs[(s, dq)] = torch.empty(
                             (total_s, g["g_rows"] + g["u_rows"], g["gu_rb"]),
                             dtype=torch.uint8,
@@ -241,31 +267,32 @@ class ShardExpertTier:
             if (s, 12) not in self.vram_lrus_q and (s, 14) not in self.vram_lrus_q:
                 continue
             priors = meta.get("ranked_priors", {}).get(str(s), [])
-            chosen_s: list[tuple[int, int, int]] = []
+            chosen_s: list[tuple[int, int, int, bool]] = []
             cnt_q = {dq: 0 for dq in self.qgroups}
             for l_raw, eid_raw, _sc in priors:
                 l_i = int(l_raw)
                 dq = int(self.layer_layouts[l_i]["down"]["qtype"])
                 if (s, dq) in self.vram_lrus_q and cnt_q[dq] < self.vram_lrus_q[(s, dq)].capacity:
+                    is_prot = cnt_q[dq] < self.vram_lrus_q[(s, dq)].protected_cap
                     cnt_q[dq] += 1
-                    chosen_s.append((l_i, int(eid_raw), dq))
+                    chosen_s.append((l_i, int(eid_raw), dq, is_prot))
             chosen_s.sort(key=lambda item: (item[0], item[1]))
             h0 = self.shard_handles[s][0]
             with torch.xpu.device(s):
-                for l, eid, dq in chosen_s:
+                for l, eid, dq, is_prot in chosen_s:
                     vslot = self.free_vram_slots_q[(s, dq)].pop()
                     off, rs = self._record_loc(l, eid)
                     pread_win32(h0, off, self.dma_ptr, rs)
                     assert self.dma_tensor is not None
                     self._pack_record_to_inplace(s, dq, l, self.dma_tensor[:rs], vslot)
-                    self.vram_lrus_q[(s, dq)].seed((l, eid), vslot)
+                    self.vram_lrus_q[(s, dq)].seed((l, eid), vslot, protected=is_prot)
                 torch.xpu.synchronize(s)
 
         if vram_cache is not None:
             vram_cache.refresh_free_floors()
 
-        total_workers = sum(len(hs) for hs in self.shard_handles.values())
-        self.executor = ThreadPoolExecutor(max_workers=max(1, total_workers))
+        total_workers = sum(len(hs) for hs in self.shard_handles.values()) + len(self.gguf_unbuf_handles)
+        self.executor = ThreadPoolExecutor(max_workers=max(2, total_workers))
         self.dma_events = [threading.Event() for _ in range(self.total_dma_slots)]
         self.dma_errors: list[BaseException | None] = [None] * self.total_dma_slots
         self.bank_views: list[dict[tuple[int, int], int]] = [{}, {}]
@@ -504,7 +531,11 @@ class ShardExpertTier:
                 used_dma.add(dslot)
                 self.prefetch_hits += 1
 
-        free_dma = [s for s in range(bank_base, bank_base + self.slots_per_bank) if s not in used_dma]
+        if next_expert_ids:
+            free_dma = [s for s in range(bank_base, bank_base + self.slots_per_bank) if s not in used_dma]
+        else:
+            self.bank_views[1 - bank] = {}
+            free_dma = [s for s in range(self.total_dma_slots) if s not in used_dma]
         jobs_by_shard: dict[int, list[tuple[int, int, int]]] = {s: [] for s in self.local_shards}
 
         layer_hits = 0
@@ -514,6 +545,8 @@ class ShardExpertTier:
                 layer_hits += 1
                 continue
             if key in kept_map:
+                continue
+            if not free_dma:
                 continue
             dslot = free_dma.pop(0)
             self.dma_events[dslot].clear()
@@ -557,7 +590,7 @@ class ShardExpertTier:
         for s, jobs in jobs_by_shard.items():
             if not jobs:
                 continue
-            handles = self.shard_handles[s]
+            handles = self.decode_handles[s]
             nh = len(handles)
             for idx, h in enumerate(handles):
                 sub = jobs[idx::nh]
@@ -696,6 +729,7 @@ class ShardExpertTier:
 
         ram_promos: list[tuple[int, tuple[int, int], torch.Tensor]] = []
         rec_promos: list[tuple[int, int, torch.Tensor]] = []
+        overflow_cold: list[tuple[int, int]] = []
 
         for eid in eids:
             key = (layer, eid)
@@ -720,7 +754,12 @@ class ShardExpertTier:
                 continue
 
             assert self.dma_tensor is not None
-            dslot = self.current_views[key]
+            dslot = self.current_views.get(key)
+            if dslot is None:
+                pos = len(slot_ids)
+                slot_ids.append(-1)
+                overflow_cold.append((pos, eid))
+                continue
             self.dma_events[dslot].wait()
             err = self.dma_errors[dslot]
             if err is not None:
@@ -731,8 +770,12 @@ class ShardExpertTier:
             slot_ids.append(-1)
             rec_promos.append((pos, eid, rec_t))
 
+        active_slots = {s for s in slot_ids if s >= 0}
+
         for pos, key, ram_hit_packed in ram_promos:
-            vslot, evicted_k = qlru.insert_or_evict(key, self.free_vram_slots_q[(shard, dq)])
+            vslot, evicted_k = qlru.insert_or_evict(
+                key, self.free_vram_slots_q[(shard, dq)], active_slots
+            )
             if evicted_k is not None:
                 self._demote_inplace_slot_to_ram(shard, dq, evicted_k, vslot)
             gu_slab[vslot, :g_rows].view(-1).copy_(ram_hit_packed[:gb], non_blocking=False)
@@ -742,17 +785,263 @@ class ShardExpertTier:
             dn_slab[vslot].view(-1).copy_(ram_hit_packed[g_u : g_u + db], non_blocking=False)
             self.promotions += 1
             slot_ids[pos] = vslot
+            active_slots.add(vslot)
 
         for pos, eid, rec_t in rec_promos:
             key = (layer, eid)
-            vslot, evicted_k = qlru.insert_or_evict(key, self.free_vram_slots_q[(shard, dq)])
+            vslot, evicted_k = qlru.insert_or_evict(
+                key, self.free_vram_slots_q[(shard, dq)], active_slots
+            )
             if evicted_k is not None:
                 self._demote_inplace_slot_to_ram(shard, dq, evicted_k, vslot)
             self._pack_record_to_inplace(shard, dq, layer, rec_t, vslot)
             self.promotions += 1
             slot_ids[pos] = vslot
+            active_slots.add(vslot)
+
+        if overflow_cold:
+            self._wait_inflight()
+            assert self.dma_tensor is not None
+            handles = self.decode_handles[shard]
+            n_h = len(handles)
+            for w_start in range(0, len(overflow_cold), self.total_dma_slots):
+                wave = overflow_cold[w_start : w_start + self.total_dma_slots]
+                io_jobs: list[tuple[int, int, int]] = []
+                for d_i, (_pos, eid) in enumerate(wave):
+                    self.dma_events[d_i].clear()
+                    self.dma_errors[d_i] = None
+                    off, rs = self._record_loc(layer, eid)
+                    io_jobs.append((d_i, off, rs))
+                    self.cold_reads += 1
+                for idx, h in enumerate(handles):
+                    sub = io_jobs[idx::n_h]
+                    if sub:
+                        self.inflight.append(self.executor.submit(self._cursor_worker, h, sub))
+                self._wait_inflight()
+                for d_i, (pos, eid) in enumerate(wave):
+                    err = self.dma_errors[d_i]
+                    if err is not None:
+                        raise err
+                    base = d_i * self.dma_stride
+                    rec_w = self.dma_tensor[base : base + lay["record_stride"]]
+                    key = (layer, eid)
+                    vslot, evicted_k = qlru.insert_or_evict(
+                        key, self.free_vram_slots_q[(shard, dq)], active_slots
+                    )
+                    if evicted_k is not None:
+                        self._demote_inplace_slot_to_ram(shard, dq, evicted_k, vslot)
+                    self._pack_record_to_inplace(shard, dq, layer, rec_w, vslot)
+                    self.promotions += 1
+                    slot_ids[pos] = vslot
+                    active_slots.add(vslot)
+                if w_start + self.total_dma_slots < len(overflow_cold):
+                    torch.xpu.synchronize(shard)
 
         return gu_slab, dn_slab, slot_ids
+
+    def _pread_jobs_direct(self, handle: int, jobs: list[tuple[int, int, int]]) -> None:
+        for dslot, off, rs in jobs:
+            pread_win32(handle, off, self.dma_ptr + dslot * self.dma_stride, rs)
+
+    def _pread_gguf_jobs_direct(
+        self, handle: int, layer: int, jobs: list[tuple[int, int]]
+    ) -> list[tuple[int, int, int, int]]:
+        lay = self.layer_layouts[layer]
+        gb, gp = int(lay["gate"]["bytes"]), int(lay["gate"]["pad"])
+        ub, up = int(lay["up"]["bytes"]), int(lay["up"]["pad"])
+        db = int(lay["down"]["bytes"])
+        gt_off = int(self.pager.tensors[f"blk.{layer}.ffn_gate_exps.weight"].data_offset)
+        ut_off = int(self.pager.tensors[f"blk.{layer}.ffn_up_exps.weight"].data_offset)
+        dt_off = int(self.pager.tensors[f"blk.{layer}.ffn_down_exps.weight"].data_offset)
+        out_skips: list[tuple[int, int, int, int]] = []
+        for dslot, eid in jobs:
+            s_ptr = self.dma_ptr + dslot * self.dma_stride
+            g_raw = gt_off + eid * gb
+            g_al = g_raw & ~(ALIGNMENT - 1)
+            g_sk = g_raw - g_al
+            g_ln = (g_sk + gb + ALIGNMENT - 1) & ~(ALIGNMENT - 1)
+            pread_win32(handle, g_al, s_ptr, g_ln)
+
+            u_dst = gp + ALIGNMENT
+            u_raw = ut_off + eid * ub
+            u_al = u_raw & ~(ALIGNMENT - 1)
+            u_sk = u_raw - u_al
+            u_ln = (u_sk + ub + ALIGNMENT - 1) & ~(ALIGNMENT - 1)
+            pread_win32(handle, u_al, s_ptr + u_dst, u_ln)
+
+            d_dst = gp + up + 2 * ALIGNMENT
+            d_raw = dt_off + eid * db
+            d_al = d_raw & ~(ALIGNMENT - 1)
+            d_sk = d_raw - d_al
+            d_ln = (d_sk + db + ALIGNMENT - 1) & ~(ALIGNMENT - 1)
+            pread_win32(handle, d_al, s_ptr + d_dst, d_ln)
+            out_skips.append((dslot, g_sk, u_dst + u_sk, d_dst + d_sk))
+        return out_skips
+
+    def execute_shard_wave_prefill(
+        self,
+        shard: int,
+        layer: int,
+        per_tok_ids: list[list[int]],
+        per_tok_weights: list[list[float]],
+        inputs_m_dev: torch.Tensor,
+        *,
+        include_shexp: bool,
+        swiglu_limit: float,
+        out_dtype: torch.dtype,
+        extra_gguf_pairs: dict[int, list[tuple[int, float]]] | None = None,
+    ) -> torch.Tensor:
+        """Non-evicting double-buffered 16-expert wave prefill on one shard (C:+B65 or M:+B60)."""
+        from deepseek_triton_moe_fast import (
+            accumulate_moe_wave_pairs,
+            fast_clamped_swiglu_split,
+            fast_ggml_mul_mat_vec_a8,
+        )
+
+        lay = self.layer_layouts[layer]
+        g_qt = int(lay["gate"]["qtype"])
+        d_qt = int(lay["down"]["qtype"])
+        gu_rows = int(lay["gate"]["rows"]) + int(lay["up"]["rows"])
+        d_rows = int(lay["down"]["rows"])
+        rs_rec = int(lay["record_stride"])
+        qlru = self.vram_lrus_q[(shard, d_qt)]
+        gu_slab = self.gu_slabs[(shard, d_qt)]
+        dn_slab = self.dn_slabs[(shard, d_qt)]
+        scratch_base = self.scratch_base_q[(shard, d_qt)]
+        wave_cap = min(16, self.num_scratch_slots)
+
+        m_rows, h_dim = inputs_m_dev.shape
+        by_eid: dict[int, list[tuple[int, float]]] = {}
+        for m_i in range(m_rows):
+            for eid, wv in zip(per_tok_ids[m_i], per_tok_weights[m_i]):
+                lst = by_eid.get(eid)
+                if lst is None:
+                    by_eid[eid] = [(m_i, wv)]
+                else:
+                    lst.append((m_i, wv))
+
+        hit_slot_pairs: dict[int, list[tuple[int, float]]] = {}
+        miss_eids: list[int] = []
+        for eid, pairs in by_eid.items():
+            vslot = qlru.get((layer, eid))
+            if vslot is not None:
+                hit_slot_pairs[vslot] = pairs
+                self.vram_hits += 1
+            else:
+                miss_eids.append(eid)
+        miss_eids.sort()
+
+        handles = self.shard_handles[shard]
+        n_h = len(handles)
+        dma_shard_base = shard * 32  # [0..31] for shard 0, [32..63] for shard 1
+
+        def submit_wave(w_eids: list[int], bank_i: int) -> list[Future[None]]:
+            b_slot = dma_shard_base + bank_i * 16
+            jobs = [(b_slot + j, *self._record_loc(layer, e)) for j, e in enumerate(w_eids)]
+            self.cold_reads += len(w_eids)
+            return [
+                self.executor.submit(self._pread_jobs_direct, handles[idx], jobs[idx::n_h])
+                for idx in range(n_h)
+                if jobs[idx::n_h]
+            ]
+
+        waves = [miss_eids[i : i + wave_cap] for i in range(0, len(miss_eids), wave_cap)]
+        pending_futs = submit_wave(waves[0], 0) if waves else []
+
+        with torch.xpu.device(shard):
+            acc_f32 = torch.zeros((m_rows, h_dim), dtype=torch.float32, device=inputs_m_dev.device)
+            if include_shexp:
+                sh_slot = self.shexp_slots.get((shard, layer), self.shexp_slots.get(layer))
+                assert sh_slot is not None
+                gu_sh = fast_ggml_mul_mat_vec_a8(gu_slab[sh_slot], inputs_m_dev, g_qt, gu_rows)
+                act_sh = fast_clamped_swiglu_split(gu_sh, swiglu_limit)
+                dn_sh = fast_ggml_mul_mat_vec_a8(dn_slab[sh_slot], act_sh, d_qt, d_rows)
+                acc_f32.add_(dn_sh.float())
+            if hit_slot_pairs:
+                accumulate_moe_wave_pairs(
+                    inputs_m_dev, acc_f32, gu_slab, dn_slab, hit_slot_pairs,
+                    g_qt, gu_rows, d_qt, d_rows, swiglu_limit, block_m=32,
+                )
+
+            assert self.dma_tensor is not None
+            for w_i, wave in enumerate(waves):
+                for fut in pending_futs:
+                    fut.result()
+                pending_futs = (
+                    submit_wave(waves[w_i + 1], (w_i + 1) % 2)
+                    if (w_i + 1 < len(waves))
+                    else []
+                )
+                b_slot = dma_shard_base + (w_i % 2) * 16
+                wave_pairs: dict[int, list[tuple[int, float]]] = {}
+                for j, eid in enumerate(wave):
+                    off_b = (b_slot + j) * self.dma_stride
+                    rec_t = self.dma_tensor[off_b : off_b + rs_rec]
+                    dst_sl = scratch_base + j
+                    self._pack_record_to_inplace(shard, d_qt, layer, rec_t, dst_sl)
+                    wave_pairs[dst_sl] = by_eid[eid]
+                accumulate_moe_wave_pairs(
+                    inputs_m_dev, acc_f32, gu_slab, dn_slab, wave_pairs,
+                    g_qt, gu_rows, d_qt, d_rows, swiglu_limit, block_m=32,
+                )
+                if w_i + 1 < len(waves) or extra_gguf_pairs:
+                    torch.xpu.synchronize(shard)
+
+            if extra_gguf_pairs and self.gguf_unbuf_handles:
+                gb = int(lay["gate"]["bytes"])
+                ub = int(lay["up"]["bytes"])
+                db = int(lay["down"]["bytes"])
+                g_rows = int(lay["gate"]["rows"])
+                g_handles = self.gguf_unbuf_handles
+                ng_h = len(g_handles)
+                ext_eids = sorted(extra_gguf_pairs.keys())
+                ext_waves = [ext_eids[i : i + wave_cap] for i in range(0, len(ext_eids), wave_cap)]
+
+                def submit_gguf_wave(w_eids: list[int], bank_i: int):
+                    b_slot = dma_shard_base + bank_i * 16
+                    jobs = [(b_slot + j, e) for j, e in enumerate(w_eids)]
+                    self.cold_reads += len(w_eids)
+                    return [
+                        self.executor.submit(self._pread_gguf_jobs_direct, g_handles[idx], layer, jobs[idx::ng_h])
+                        for idx in range(ng_h)
+                        if jobs[idx::ng_h]
+                    ]
+
+                g_futs = submit_gguf_wave(ext_waves[0], 0)
+                for gw_i, g_wave in enumerate(ext_waves):
+                    skips_map: dict[int, tuple[int, int, int]] = {}
+                    for gf in g_futs:
+                        for ds, g_s, u_s, d_s in gf.result():
+                            skips_map[ds] = (g_s, u_s, d_s)
+                    g_futs = (
+                        submit_gguf_wave(ext_waves[gw_i + 1], (gw_i + 1) % 2)
+                        if (gw_i + 1 < len(ext_waves))
+                        else []
+                    )
+                    b_slot = dma_shard_base + (gw_i % 2) * 16
+                    g_wave_pairs: dict[int, list[tuple[int, float]]] = {}
+                    for j, eid in enumerate(g_wave):
+                        ds = b_slot + j
+                        s_base = ds * self.dma_stride
+                        g_s, u_s, d_s = skips_map[ds]
+                        dst_sl = scratch_base + j
+                        gu_slab[dst_sl, :g_rows].view(-1).copy_(
+                            self.dma_tensor[s_base + g_s : s_base + g_s + gb], non_blocking=True
+                        )
+                        gu_slab[dst_sl, g_rows:].view(-1).copy_(
+                            self.dma_tensor[s_base + u_s : s_base + u_s + ub], non_blocking=True
+                        )
+                        dn_slab[dst_sl].view(-1).copy_(
+                            self.dma_tensor[s_base + d_s : s_base + d_s + db], non_blocking=True
+                        )
+                        g_wave_pairs[dst_sl] = extra_gguf_pairs[eid]
+                    accumulate_moe_wave_pairs(
+                        inputs_m_dev, acc_f32, gu_slab, dn_slab, g_wave_pairs,
+                        g_qt, gu_rows, d_qt, d_rows, swiglu_limit, block_m=32,
+                    )
+                    if gw_i + 1 < len(ext_waves):
+                        torch.xpu.synchronize(shard)
+            return acc_f32.to(out_dtype)
 
     def close(self) -> None:
         with self._close_lock:
@@ -766,7 +1055,14 @@ class ShardExpertTier:
                 for hs in self.shard_handles.values():
                     for h in hs:
                         _k32.CloseHandle(h)
+                for hs in self.decode_handles.values():
+                    for h in hs:
+                        _k32.CloseHandle(h)
+                for h in self.gguf_unbuf_handles:
+                    _k32.CloseHandle(h)
                 self.shard_handles.clear()
+                self.decode_handles.clear()
+                self.gguf_unbuf_handles.clear()
                 self.vram_slabs.clear()
                 self.gu_slabs.clear()
                 self.dn_slabs.clear()

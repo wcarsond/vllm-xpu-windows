@@ -26,7 +26,7 @@ class BoundedGGUFReader:
         max_read_bytes: int = 64 * 1024**2,
         min_commit_bytes: int = LOADING_COMMIT_FLOOR,
         min_physical_bytes: int = PHYSICAL_FLOOR,
-        cursor_pool_size: int = 4,
+        cursor_pool_size: int = 8,
     ) -> None:
         if max_read_bytes <= 0 or min_commit_bytes < 0 or min_physical_bytes < 0:
             raise ValueError("Invalid memory limits")
@@ -66,7 +66,7 @@ class BoundedGGUFReader:
         )
         self._engram_lock = Lock()
         self._engram_lru: OrderedDict[int, np.ndarray] = OrderedDict()
-        self._engram_max_cached = int(os.environ.get("DEEPSEEK_ENGRAM_LRU_ROWS", "16384"))
+        self._engram_max_cached = int(os.environ.get("DEEPSEEK_ENGRAM_LRU_ROWS", "262144"))
         self._engram_inflight: list[Future[None]] = []
         self.engram_cache_hits = 0
         self.engram_disk_reads = 0
@@ -247,6 +247,8 @@ class BoundedGGUFReader:
             return result
 
         unique_missing = sorted({row for _, row in missing_slots})
+        if len(unique_missing) > self._engram_max_cached:
+            self._engram_max_cached = len(unique_missing) + 1024
         if self._engram_executor is not None and len(unique_missing) > 1:
             workers = self._engram_executor._max_workers
             futs = [

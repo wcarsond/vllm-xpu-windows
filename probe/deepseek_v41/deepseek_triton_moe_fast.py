@@ -30,15 +30,22 @@ def _launch_moe_direct(
     row: int,
     top_k: int,
     tokens: int,
+    block_m: int = 4,
 ) -> torch.Tensor:
     """Zero-fill-free direct Xe2 Triton MoE launcher when every valid row has expert >= 0."""
     qtype = int(quant_type)
     num_valid = tokens * top_k
     out = torch.empty((num_valid, row), device=X.device, dtype=X.dtype)
-    if qtype == GGML_TYPE_Q4_K:
-        block_n, nw, bbytes, ker = 16, (2 if tokens >= 8 else 1), 144, q4_k_moe_kernel
+    if block_m >= 32:
+        if qtype == GGML_TYPE_Q4_K:
+            block_n, nw, bbytes, ker = 64, 4, 144, q4_k_moe_kernel
+        else:
+            block_n, nw, bbytes, ker = 32, 4, 210, q6_k_moe_kernel
     else:
-        block_n, nw, bbytes, ker = 16, (2 if top_k >= 2 else 1), 210, q6_k_moe_kernel
+        if qtype == GGML_TYPE_Q4_K:
+            block_n, nw, bbytes, ker = 16, (2 if tokens >= 8 else 1), 144, q4_k_moe_kernel
+        else:
+            block_n, nw, bbytes, ker = 16, (2 if top_k >= 2 else 1), 210, q6_k_moe_kernel
     num_k_blocks = W.shape[2] // bbytes
     grid = (expert_ids.shape[0], triton.cdiv(row, block_n))
     ker[grid](
@@ -59,7 +66,7 @@ def _launch_moe_direct(
         W.stride(2),
         out.stride(0),
         out.stride(1),
-        BLOCK_M=4,
+        BLOCK_M=block_m,
         BLOCK_N=block_n,
         BLOCK_K_BLOCKS=4,
         num_warps=nw,
@@ -78,20 +85,22 @@ def fast_ggml_moe_a8_triton(
     row: int,
     top_k: int,
     tokens: int,
+    *,
+    block_m: int = 4,
 ) -> torch.Tensor:
     qtype = int(quant_type)
     if (
         X.device.type == "xpu"
-        and tokens <= 8
+        and tokens <= 262144
         and qtype in (GGML_TYPE_Q4_K, GGML_TYPE_Q6_K)
         and X.is_contiguous()
         and W.is_contiguous()
     ):
         return _launch_moe_direct(
             W, X, sorted_token_ids, expert_ids, num_tokens_post_padded,
-            qtype, row, top_k, tokens,
+            qtype, row, top_k, tokens, block_m=block_m,
         )
-    if X.device.type == "xpu" and tokens <= 8:
+    if X.device.type == "xpu" and tokens <= 128:
         if qtype == GGML_TYPE_Q4_K:
             return run_triton_fused_moe_kernel(
                 q4_k_moe_kernel,
@@ -174,16 +183,24 @@ def fast_ggml_mul_mat_vec_a8(
 ) -> torch.Tensor:
     qtype = int(quant_type)
     m_rows = X.numel() // max(1, X.shape[-1])
-    if X.device.type == "xpu" and m_rows <= 4:
+    if X.device.type == "xpu" and m_rows <= 8192:
+        if m_rows <= 4:
+            bm, bn = 4, 16
+        elif m_rows <= 16:
+            bm, bn = 16, 16
+        elif m_rows <= 32:
+            bm, bn = 32, 32
+        else:
+            bm, bn = 64, 32
         if qtype == GGML_TYPE_Q4_K:
-            nw = 1 if row >= 16384 else 2
+            nw = 4 if bm >= 32 else (1 if (bm == 4 and row >= 16384) else 2)
             return _launch_tuned_gemm(
-                q4_k_gemm_kernel, W, X, row, GGML_TYPE_Q4_K, block_m=4, block_n=16, num_warps=nw
+                q4_k_gemm_kernel, W, X, row, GGML_TYPE_Q4_K, block_m=bm, block_n=bn, num_warps=nw
             )
         if qtype == GGML_TYPE_Q6_K:
-            nw = 1 if row >= 32768 else 2
+            nw = 4 if bm >= 32 else (1 if (bm == 4 and row >= 32768) else 2)
             return _launch_tuned_gemm(
-                q6_k_gemm_kernel, W, X, row, GGML_TYPE_Q6_K, block_m=4, block_n=16, num_warps=nw
+                q6_k_gemm_kernel, W, X, row, GGML_TYPE_Q6_K, block_m=bm, block_n=bn, num_warps=nw
             )
     return ggml_mul_mat_vec_a8(W, X, quant_type, row)
 
@@ -443,6 +460,7 @@ def _split_qkv_rmsnorm_kernel(
     kv_out_ptr,
     qa_dim,
     kv_dim,
+    both_stride,
     inv_qa,
     inv_kv,
     eps,
@@ -450,20 +468,23 @@ def _split_qkv_rmsnorm_kernel(
     KVBLOCK: tl.constexpr,
 ):
     pid = tl.program_id(0)
-    if pid == 0:
+    m_idx = pid // 2
+    is_kv = (pid % 2) == 1
+    row_base = both_ptr + m_idx * both_stride
+    if not is_kv:
         cq = tl.arange(0, QBLOCK)
         mq = cq < qa_dim
-        xq = tl.load(both_ptr + cq, mask=mq, other=0.0).to(tl.float32)
+        xq = tl.load(row_base + cq, mask=mq, other=0.0).to(tl.float32)
         wq = tl.load(qw_ptr + cq, mask=mq, other=0.0).to(tl.float32)
         rq = tl.math.rsqrt(tl.sum(xq * xq, axis=0) * inv_qa + eps)
-        tl.store(q_out_ptr + cq, (xq * rq * wq).to(q_out_ptr.dtype.element_ty), mask=mq)
+        tl.store(q_out_ptr + m_idx * qa_dim + cq, (xq * rq * wq).to(q_out_ptr.dtype.element_ty), mask=mq)
     else:
         ck = tl.arange(0, KVBLOCK)
         mk = ck < kv_dim
-        xk = tl.load(both_ptr + qa_dim + ck, mask=mk, other=0.0).to(tl.float32)
+        xk = tl.load(row_base + qa_dim + ck, mask=mk, other=0.0).to(tl.float32)
         wk = tl.load(kvw_ptr + ck, mask=mk, other=0.0).to(tl.float32)
         rk = tl.math.rsqrt(tl.sum(xk * xk, axis=0) * inv_kv + eps)
-        tl.store(kv_out_ptr + ck, (xk * rk * wk).to(kv_out_ptr.dtype.element_ty), mask=mk)
+        tl.store(kv_out_ptr + m_idx * kv_dim + ck, (xk * rk * wk).to(kv_out_ptr.dtype.element_ty), mask=mk)
 
 
 def fast_split_qkv_rmsnorm(
@@ -473,11 +494,12 @@ def fast_split_qkv_rmsnorm(
     qa_rows: int,
     epsilon: float,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """1-launch split + RMSNorm for concatenated [1, qa_rows + kv_rows] QKV GEMV."""
+    """1-launch split + RMSNorm for concatenated [M, qa_rows + kv_rows] QKV GEMM."""
+    m_rows = both.shape[0]
     kv_rows = both.shape[1] - qa_rows
-    q_out = torch.empty((1, qa_rows), dtype=both.dtype, device=both.device)
-    kv_out = torch.empty((1, kv_rows), dtype=both.dtype, device=both.device)
-    _split_qkv_rmsnorm_kernel[(2,)](
+    q_out = torch.empty((m_rows, qa_rows), dtype=both.dtype, device=both.device)
+    kv_out = torch.empty((m_rows, kv_rows), dtype=both.dtype, device=both.device)
+    _split_qkv_rmsnorm_kernel[(2 * m_rows,)](
         both,
         q_norm,
         kv_norm,
@@ -485,6 +507,7 @@ def fast_split_qkv_rmsnorm(
         kv_out,
         qa_rows,
         kv_rows,
+        both.stride(0),
         1.0 / float(qa_rows),
         1.0 / float(kv_rows),
         epsilon,
@@ -584,6 +607,109 @@ def fast_apply_rotary_qkv(
         HALF_ROPE=rotary_dim // 2,
         NOPE_BLOCK=nope_block,
         num_warps=2,
+    )
+    return q_out, (kv_out if has_kv else None)
+
+
+@triton.jit
+def _interleaved_rope_qkv_multi_kernel(
+    q_ptr,
+    kv_ptr,
+    cos_ptr,
+    sin_ptr,
+    q_out_ptr,
+    kv_out_ptr,
+    q_heads,
+    total_heads,
+    HAS_KV: tl.constexpr,
+    INVERSE: tl.constexpr,
+    HEAD_DIM: tl.constexpr,
+    NOPE_DIM: tl.constexpr,
+    HALF_ROPE: tl.constexpr,
+    NOPE_BLOCK: tl.constexpr,
+):
+    m_idx = tl.program_id(0).to(tl.int64)
+    h_pid = tl.program_id(1).to(tl.int64)
+    if HAS_KV:
+        is_q = h_pid < q_heads
+        row_idx = h_pid if is_q else (h_pid - q_heads)
+        kv_heads = total_heads - q_heads
+        src_base = (
+            q_ptr + (m_idx * q_heads + row_idx) * HEAD_DIM
+            if is_q
+            else kv_ptr + (m_idx * kv_heads + row_idx) * HEAD_DIM
+        )
+        dst_base = (
+            q_out_ptr + (m_idx * q_heads + row_idx) * HEAD_DIM
+            if is_q
+            else kv_out_ptr + (m_idx * kv_heads + row_idx) * HEAD_DIM
+        )
+    else:
+        src_base = q_ptr + (m_idx * q_heads + h_pid) * HEAD_DIM
+        dst_base = q_out_ptr + (m_idx * q_heads + h_pid) * HEAD_DIM
+
+    if NOPE_DIM > 0:
+        nc = tl.arange(0, NOPE_BLOCK)
+        nm = nc < NOPE_DIM
+        nope_vals = tl.load(src_base + nc, mask=nm, other=0.0)
+        tl.store(dst_base + nc, nope_vals, mask=nm)
+
+    rc = tl.arange(0, HALF_ROPE)
+    cs_off = m_idx * HALF_ROPE + rc
+    cos = tl.load(cos_ptr + cs_off).to(tl.float32)
+    sin = tl.load(sin_ptr + cs_off).to(tl.float32)
+    if INVERSE:
+        sin = -sin
+
+    even = tl.load(src_base + NOPE_DIM + 2 * rc).to(tl.float32)
+    odd = tl.load(src_base + NOPE_DIM + 2 * rc + 1).to(tl.float32)
+    r_even = (even * cos - odd * sin).to(q_out_ptr.dtype.element_ty)
+    r_odd = (odd * cos + even * sin).to(q_out_ptr.dtype.element_ty)
+    tl.store(dst_base + NOPE_DIM + 2 * rc, r_even)
+    tl.store(dst_base + NOPE_DIM + 2 * rc + 1, r_odd)
+
+
+def fast_apply_rotary_qkv_multi(
+    q_m: torch.Tensor,
+    kv_m: torch.Tensor | None,
+    cos_m: torch.Tensor,
+    sin_m: torch.Tensor,
+    rotary_dim: int,
+    *,
+    inverse: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """1-launch batched interleaved RoPE for Q [M, Hq, D] and optional KV [M, Hkv, D]."""
+    q_c = q_m.contiguous()
+    q_out = torch.empty_like(q_c)
+    m_rows, q_heads, head_dim = q_c.shape
+    has_kv = kv_m is not None
+    if has_kv and kv_m is not None:
+        kv_c = kv_m.contiguous()
+        kv_out = torch.empty_like(kv_c)
+        kv_heads = kv_c.shape[1]
+    else:
+        kv_c = q_c
+        kv_out = q_out
+        kv_heads = 0
+    total_heads = q_heads + kv_heads
+    nope_dim = head_dim - rotary_dim
+    nope_block = triton.next_power_of_2(max(1, nope_dim))
+    _interleaved_rope_qkv_multi_kernel[(m_rows, total_heads)](
+        q_c,
+        kv_c,
+        cos_m.contiguous(),
+        sin_m.contiguous(),
+        q_out,
+        kv_out,
+        q_heads,
+        total_heads,
+        HAS_KV=has_kv,
+        INVERSE=inverse,
+        HEAD_DIM=head_dim,
+        NOPE_DIM=nope_dim,
+        HALF_ROPE=rotary_dim // 2,
+        NOPE_BLOCK=nope_block,
+        num_warps=4,
     )
     return q_out, (kv_out if has_kv else None)
 
@@ -790,8 +916,9 @@ def _deepseek_router_scores_kernel(
             other=0.0,
         ).to(tl.float32)
         acc += tl.sum(gv * xv, axis=1)
-    sp = tl.where(acc > 20.0, acc, tl.log(1.0 + tl.exp(acc)))
-    sc = tl.sqrt(sp)
+    u = tl.exp(tl.minimum(acc, 20.0))
+    sp = tl.where(acc > 20.0, acc, tl.where(acc < -10.0, u * (1.0 - 0.5 * u), tl.log(1.0 + u)))
+    sc = tl.sqrt(tl.maximum(sp, 0.0))
     b = tl.load(bias_ptr + rows, mask=rm, other=0.0).to(tl.float32)
     tl.store(scores_out_ptr + rows, sc, mask=rm)
     tl.store(biased_out_ptr + rows, sc + b, mask=rm)
@@ -826,7 +953,7 @@ def _deepseek_router_top6_kernel(
 
     w0 = 0.0; w1 = 0.0; w2 = 0.0; w3 = 0.0; w4 = 0.0; w5 = 0.0
     for k in tl.static_range(0, 6):
-        best_i = tl.argmax(bi, axis=0)
+        best_i = tl.minimum(tl.argmax(bi, axis=0), N_EXP - 1)
         best_s = tl.sum(tl.where(offs == best_i, sc, 0.0), axis=0)
         bi = tl.where(offs == best_i, -1e30, bi)
         tl.store(packed_out_ptr + k, best_i.to(tl.float32))
@@ -843,7 +970,8 @@ def _deepseek_router_top6_kernel(
         else:
             w5 = best_s
 
-    inv_sum = 1.5 / (w0 + w1 + w2 + w3 + w4 + w5)
+    w_sum = w0 + w1 + w2 + w3 + w4 + w5
+    inv_sum = tl.where(w_sum > 0.0, 1.5 / w_sum, 0.0)
     tl.store(packed_out_ptr + 6, w0 * inv_sum)
     tl.store(packed_out_ptr + 7, w1 * inv_sum)
     tl.store(packed_out_ptr + 8, w2 * inv_sum)
@@ -877,14 +1005,15 @@ def _deepseek_router_logits_top6_kernel(
     offs = tl.arange(0, BLOCK_E)
     m = offs < N_EXP
     lg = tl.load(logits_ptr + offs, mask=m, other=-1e30).to(tl.float32)
-    sp = tl.where(lg > 20.0, lg, tl.log(1.0 + tl.exp(lg)))
-    sc = tl.where(m, tl.sqrt(sp), 0.0)
+    u = tl.exp(tl.minimum(lg, 20.0))
+    sp = tl.where(lg > 20.0, lg, tl.where(lg < -10.0, u * (1.0 - 0.5 * u), tl.log(1.0 + u)))
+    sc = tl.where(m, tl.sqrt(tl.maximum(sp, 0.0)), 0.0)
     b = tl.load(bias_ptr + offs, mask=m, other=0.0).to(tl.float32)
     bi = tl.where(m, sc + b, -1e30)
 
     w0 = 0.0; w1 = 0.0; w2 = 0.0; w3 = 0.0; w4 = 0.0; w5 = 0.0
     for k in tl.static_range(0, 6):
-        best_i = tl.argmax(bi, axis=0)
+        best_i = tl.minimum(tl.argmax(bi, axis=0), N_EXP - 1)
         best_s = tl.sum(tl.where(offs == best_i, sc, 0.0), axis=0)
         bi = tl.where(offs == best_i, -1e30, bi)
         tl.store(packed_out_ptr + k, best_i.to(tl.float32))
@@ -901,7 +1030,8 @@ def _deepseek_router_logits_top6_kernel(
         else:
             w5 = best_s
 
-    inv_sum = 1.5 / (w0 + w1 + w2 + w3 + w4 + w5)
+    w_sum = w0 + w1 + w2 + w3 + w4 + w5
+    inv_sum = tl.where(w_sum > 0.0, 1.5 / w_sum, 0.0)
     tl.store(packed_out_ptr + 6, w0 * inv_sum)
     tl.store(packed_out_ptr + 7, w1 * inv_sum)
     tl.store(packed_out_ptr + 8, w2 * inv_sum)
@@ -1005,6 +1135,7 @@ def _reduce_3card_moe_kernel(
     ext_ptr,
     dst_ptr,
     H,
+    stride_ext0,
     HAS_0: tl.constexpr,
     HAS_1: tl.constexpr,
     HAS_2: tl.constexpr,
@@ -1019,7 +1150,7 @@ def _reduce_3card_moe_kernel(
     if HAS_1:
         acc += tl.load(ext_ptr + cols, mask=m, other=0.0).to(tl.float32)
     if HAS_2:
-        acc += tl.load(ext_ptr + H + cols, mask=m, other=0.0).to(tl.float32)
+        acc += tl.load(ext_ptr + stride_ext0 + cols, mask=m, other=0.0).to(tl.float32)
     tl.store(dst_ptr + cols, acc.to(dst_ptr.dtype.element_ty), mask=m)
 
 
@@ -1046,6 +1177,7 @@ def fast_reduce_3card_moe(
         ext_dev_2row,
         dst,
         h,
+        ext_dev_2row.stride(0),
         HAS_0=has_0,
         HAS_1=has_1,
         HAS_2=has_2,
@@ -1181,3 +1313,299 @@ def fast_indexer_scores(
         num_warps=4,
     )
     return scores
+
+
+@triton.jit
+def _deepseek_router_multi_top6_kernel(
+    logits_ptr,
+    bias_ptr,
+    packed_out_ptr,
+    x_u16_ptr,
+    x_out_u16_ptr,
+    M,
+    total_u16,
+    COPY_X: tl.constexpr,
+    COPY_BLOCK: tl.constexpr,
+    N_EXP: tl.constexpr,
+    BLOCK_E: tl.constexpr,
+):
+    pid = tl.program_id(0)
+    if pid >= M:
+        if COPY_X:
+            c_idx = (pid - M) * COPY_BLOCK + tl.arange(0, COPY_BLOCK)
+            cm = c_idx < total_u16
+            xv = tl.load(x_u16_ptr + c_idx, mask=cm, other=0)
+            tl.store(x_out_u16_ptr + c_idx, xv, mask=cm)
+        return
+
+    offs = tl.arange(0, BLOCK_E)
+    m = offs < N_EXP
+    lg = tl.load(logits_ptr + pid * N_EXP + offs, mask=m, other=-1e30).to(tl.float32)
+    u = tl.exp(tl.minimum(lg, 20.0))
+    sp = tl.where(lg > 20.0, lg, tl.where(lg < -10.0, u * (1.0 - 0.5 * u), tl.log(1.0 + u)))
+    sc = tl.where(m, tl.sqrt(tl.maximum(sp, 0.0)), 0.0)
+    b = tl.load(bias_ptr + offs, mask=m, other=0.0).to(tl.float32)
+    bi = tl.where(m, sc + b, -1e30)
+
+    out_base = packed_out_ptr + pid * 12
+    w0 = 0.0; w1 = 0.0; w2 = 0.0; w3 = 0.0; w4 = 0.0; w5 = 0.0
+    for k in tl.static_range(0, 6):
+        best_i = tl.minimum(tl.argmax(bi, axis=0), N_EXP - 1)
+        best_s = tl.sum(tl.where(offs == best_i, sc, 0.0), axis=0)
+        bi = tl.where(offs == best_i, -1e30, bi)
+        tl.store(out_base + k, best_i.to(tl.float32))
+        if k == 0:
+            w0 = best_s
+        elif k == 1:
+            w1 = best_s
+        elif k == 2:
+            w2 = best_s
+        elif k == 3:
+            w3 = best_s
+        elif k == 4:
+            w4 = best_s
+        else:
+            w5 = best_s
+
+    w_sum = w0 + w1 + w2 + w3 + w4 + w5
+    inv_sum = tl.where(w_sum > 0.0, 1.5 / w_sum, 0.0)
+    tl.store(out_base + 6, w0 * inv_sum)
+    tl.store(out_base + 7, w1 * inv_sum)
+    tl.store(out_base + 8, w2 * inv_sum)
+    tl.store(out_base + 9, w3 * inv_sum)
+    tl.store(out_base + 10, w4 * inv_sum)
+    tl.store(out_base + 11, w5 * inv_sum)
+
+
+_MULTI_ROUTER_SCRATCH: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor, torch.dtype]] = {}
+
+
+def fast_route_tokens_multi_xpu(
+    x_xpu: torch.Tensor,
+    gate_xpu: torch.Tensor,
+    bias_xpu: torch.Tensor,
+    gate_t_xpu: torch.Tensor,
+    *,
+    copy_host: bool = False,
+) -> tuple[list[list[int]], list[list[float]], torch.Tensor | None]:
+    """Batched [M, H] oneDNN router + 1-launch top6 + single [M*12 f32 | M*H bf16] D2H DMA."""
+    m_rows, h = x_xpu.shape
+    n_exp = gate_xpu.shape[0]
+    dev_idx = x_xpu.device.index or 0
+    elem_b = x_xpu.element_size()
+    hdr_b = m_rows * 48
+    total_b = hdr_b + m_rows * h * elem_b
+    key = (dev_idx, n_exp)
+    bufs = _MULTI_ROUTER_SCRATCH.get(key)
+    if bufs is None or bufs[0].numel() < total_b or bufs[2] != x_xpu.dtype:
+        alloc_m = max(16, triton.next_power_of_2(m_rows))
+        alloc_b = alloc_m * 48 + alloc_m * h * elem_b
+        combo_dev = torch.empty((alloc_b,), dtype=torch.uint8, device=x_xpu.device)
+        combo_pin = torch.empty((alloc_b,), dtype=torch.uint8, device="cpu", pin_memory=True)
+        bufs = (combo_dev, combo_pin, x_xpu.dtype)
+        _MULTI_ROUTER_SCRATCH[key] = bufs
+    combo_dev, combo_pin, _ = bufs
+    x_pin_view = combo_pin[hdr_b:total_b].view(x_xpu.dtype).view(m_rows, h)
+
+    xf = x_xpu if x_xpu.dtype == torch.float32 else x_xpu.float()
+    logits = torch.mm(xf, gate_t_xpu)
+    packed_dev = combo_dev[:hdr_b].view(torch.float32)
+    can_fuse = copy_host and elem_b == 2 and x_xpu.is_contiguous()
+    if copy_host and not can_fuse:
+        x_pin_view.copy_(x_xpu, non_blocking=True)
+    total_u16 = m_rows * h
+    copy_blk = 4096
+    copy_wgs = triton.cdiv(total_u16, copy_blk) if can_fuse else 0
+    x_u16 = x_xpu.view(torch.uint16) if can_fuse else combo_dev[:2].view(torch.uint16)
+    x_out_u16 = combo_dev[hdr_b:total_b].view(torch.uint16) if can_fuse else combo_dev[:2].view(torch.uint16)
+    _deepseek_router_multi_top6_kernel[(m_rows + copy_wgs,)](
+        logits,
+        bias_xpu,
+        packed_dev,
+        x_u16,
+        x_out_u16,
+        m_rows,
+        total_u16,
+        COPY_X=can_fuse,
+        COPY_BLOCK=copy_blk,
+        N_EXP=n_exp,
+        BLOCK_E=triton.next_power_of_2(n_exp),
+        num_warps=4,
+    )
+    if can_fuse:
+        combo_pin[:total_b].copy_(combo_dev[:total_b], non_blocking=False)
+    else:
+        combo_pin[:hdr_b].copy_(combo_dev[:hdr_b], non_blocking=False)
+    vals = combo_pin[:hdr_b].view(torch.float32).tolist()
+    all_ids: list[list[int]] = []
+    all_wts: list[list[float]] = []
+    for m_i in range(m_rows):
+        base = m_i * 12
+        all_ids.append([int(v) for v in vals[base : base + 6]])
+        all_wts.append([float(v) for v in vals[base + 6 : base + 12]])
+    return all_ids, all_wts, (x_pin_view if copy_host else None)
+
+
+def pack_multi_tok_moe_tables_cpu(
+    per_tok_slots: list[list[int]],
+    k_max: int,
+    s_np,
+    e_np,
+    block_m: int = 4,
+) -> int:
+    """Group (token_m, local_k) pairs by expert slot into exact BLOCK_M tiles (0 -1 blocks!)."""
+    num_valid = len(per_tok_slots) * k_max
+    by_slot: dict[int, list[int]] = {}
+    for m_i, slots_m in enumerate(per_tok_slots):
+        base = m_i * k_max
+        for k_i, sl in enumerate(slots_m):
+            lst = by_slot.get(sl)
+            if lst is None:
+                by_slot[sl] = [base + k_i]
+            else:
+                lst.append(base + k_i)
+    num_blocks = 0
+    for sl, flat_ids in by_slot.items():
+        for start in range(0, len(flat_ids), block_m):
+            chunk = flat_ids[start : start + block_m]
+            b_off = num_blocks * block_m
+            n_c = len(chunk)
+            s_np[b_off : b_off + n_c] = chunk
+            if n_c < block_m:
+                s_np[b_off + n_c : b_off + block_m] = num_valid
+            e_np[num_blocks] = sl
+            num_blocks += 1
+    return num_blocks
+
+
+@triton.jit
+def _weighted_expert_sum_multi_kernel(
+    down_ptr,
+    w_ptr,
+    out_ptr,
+    H: tl.constexpr,
+    K_MAX: tl.constexpr,
+    BLOCK_H: tl.constexpr,
+):
+    m_idx = tl.program_id(0)
+    pid_h = tl.program_id(1)
+    cols = pid_h * BLOCK_H + tl.arange(0, BLOCK_H)
+    hm = cols < H
+    acc = tl.zeros((BLOCK_H,), dtype=tl.float32)
+    w_base = w_ptr + m_idx * K_MAX
+    d_base = down_ptr + m_idx * K_MAX * H
+    for k in tl.static_range(0, K_MAX):
+        w = tl.load(w_base + k).to(tl.float32)
+        if w != 0.0:
+            d = tl.load(d_base + k * H + cols, mask=hm, other=0.0).to(tl.float32)
+            acc += w * d
+    tl.store(out_ptr + m_idx * H + cols, acc.to(out_ptr.dtype.element_ty), mask=hm)
+
+
+def fast_weighted_expert_sum_multi(
+    down: torch.Tensor,
+    weights_2d: torch.Tensor,
+    m_rows: int,
+    k_max: int,
+    out_dtype: torch.dtype = torch.bfloat16,
+) -> torch.Tensor:
+    """Single-launch weighted sum reducing [M * K_MAX, H] -> [M, H] (skips zero-weight padding!)."""
+    h = down.shape[1]
+    out = torch.empty((m_rows, h), dtype=out_dtype, device=down.device)
+    block_h = 512
+    _weighted_expert_sum_multi_kernel[(m_rows, triton.cdiv(h, block_h))](
+        down, weights_2d, out, H=h, K_MAX=k_max, BLOCK_H=block_h, num_warps=4
+    )
+    return out
+
+
+def fast_reduce_3card_moe_multi(
+    out0_dev: torch.Tensor | None,
+    ext_dev_2_m_h: torch.Tensor,
+    has_1: bool,
+    has_2: bool,
+    out_dtype: torch.dtype,
+) -> torch.Tensor:
+    """1-launch FP32-accumulated reduction of ([M, H], B60 [M, H], ROG [M, H]) -> [M, H]."""
+    m_rows, h = ext_dev_2_m_h.shape[1], ext_dev_2_m_h.shape[2]
+    total_elems = m_rows * h
+    has_0 = out0_dev is not None
+    if has_0 and out0_dev is not None and not has_1 and not has_2 and out0_dev.dtype == out_dtype:
+        return out0_dev
+    dst = (
+        out0_dev
+        if (has_0 and out0_dev is not None and out0_dev.dtype == out_dtype)
+        else torch.empty((m_rows, h), dtype=out_dtype, device=ext_dev_2_m_h.device)
+    )
+    block_h = 512
+    _reduce_3card_moe_kernel[(triton.cdiv(total_elems, block_h),)](
+        ext_dev_2_m_h[0] if not has_0 else out0_dev,
+        ext_dev_2_m_h,
+        dst,
+        total_elems,
+        ext_dev_2_m_h.stride(0),
+        HAS_0=has_0,
+        HAS_1=has_1,
+        HAS_2=has_2,
+        BLOCK_H=block_h,
+        num_warps=4,
+    )
+    return dst
+
+
+def accumulate_moe_wave_pairs(
+    inputs_m: torch.Tensor,
+    acc_f32: torch.Tensor,
+    gu_slab: torch.Tensor,
+    dn_slab: torch.Tensor,
+    slot_pairs: dict[int, list[tuple[int, float]]],
+    g_qt: int,
+    gu_rows: int,
+    d_qt: int,
+    d_rows: int,
+    swiglu_limit: float,
+    *,
+    block_m: int = 32,
+) -> None:
+    """Execute one wave of expert slots on BM=32 XMX DPAS tiles and accumulate into acc_f32 [M, H]."""
+    if not slot_pairs:
+        return
+    tok_list: list[int] = []
+    wt_list: list[float] = []
+    s_list: list[int] = []
+    e_list: list[int] = []
+    cur = 0
+    total_pairs = sum(len(v) for v in slot_pairs.values())
+    if total_pairs == 0:
+        return
+    for sl, pairs in slot_pairs.items():
+        if not pairs:
+            continue
+        n_p = len(pairs)
+        for tm, wv in pairs:
+            tok_list.append(tm)
+            wt_list.append(wv)
+        for off in range(0, n_p, block_m):
+            cnt = min(block_m, n_p - off)
+            s_list.extend(range(cur + off, cur + off + cnt))
+            if cnt < block_m:
+                s_list.extend([total_pairs] * (block_m - cnt))
+            e_list.append(sl)
+        cur += n_p
+
+    dev = inputs_m.device
+    tok_idx = torch.tensor(tok_list, dtype=torch.int64, device=dev)
+    wt_dev = torch.tensor(wt_list, dtype=torch.float32, device=dev)
+    s_dev = torch.tensor(s_list, dtype=torch.int32, device=dev)
+    e_dev = torch.tensor(e_list, dtype=torch.int32, device=dev)
+    p_dev = torch.tensor([len(s_list)], dtype=torch.int32, device=dev)
+
+    x_wave = inputs_m.index_select(0, tok_idx)
+    gu_out = fast_ggml_moe_a8_triton(
+        x_wave, gu_slab, s_dev, e_dev, p_dev, g_qt, gu_rows, 1, total_pairs, block_m=block_m
+    )
+    act = fast_clamped_swiglu_split(gu_out, swiglu_limit)
+    down = fast_ggml_moe_a8_triton(
+        act, dn_slab, s_dev, e_dev, p_dev, d_qt, d_rows, 1, total_pairs, block_m=block_m
+    )
+    acc_f32.index_add_(0, tok_idx, down.float() * wt_dev[:, None])

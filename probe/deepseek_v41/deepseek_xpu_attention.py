@@ -11,6 +11,7 @@ from deepseek_gguf_attention import AttentionLayout
 from deepseek_gguf_paging import BoundedGGUFReader
 from deepseek_triton_moe_fast import (
     fast_apply_rotary_qkv,
+    fast_apply_rotary_qkv_multi,
     fast_gather_mla_history,
     fast_ggml_moe_a8_triton,
     fast_ggml_mul_mat_vec_a8,
@@ -18,7 +19,7 @@ from deepseek_triton_moe_fast import (
     fast_rms_norm,
     fast_split_qkv_rmsnorm,
 )
-from deepseek_xpu_block_cache import BlockWindowCache
+from deepseek_xpu_block_cache import BlockWindowCache, RingWindowCache
 from deepseek_xpu_linear import paged_matvec
 from vllm.model_executor.layers.fused_moe.fused_moe import moe_align_block_size
 from vllm.model_executor.layers.rotary_embedding.common import (
@@ -212,7 +213,7 @@ def _get_rotary_table_or_vec(
         return angle.cos(), angle.sin(), 0
 
     context_length = int(metadata("context_length"))
-    table_len = min(context_length, 4096)
+    table_len = min(context_length, 65536)
     if position < table_len:
         tbl_key = ("table", compressed, rotary_dim, device.type, device.index, table_len)
         tbl = cache.get(tbl_key)
@@ -230,6 +231,46 @@ def _get_rotary_table_or_vec(
         cache[dev_freq_key] = dev_freq
     angle = dev_freq * float(position)
     return angle.cos(), angle.sin(), 0
+
+
+def apply_rotary_multi(
+    pager: BoundedGGUFReader,
+    layer: int,
+    positions_1d: torch.Tensor,
+    q_m: torch.Tensor,
+    kv_m: torch.Tensor | None = None,
+    *,
+    inverse: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """1-launch batched V4.1 interleaved RoPE across M tokens."""
+    layout = _cached_layout(pager.reader)
+    sc = _cached_scalars(pager.reader)
+    rotary_dim = int(sc["rope_dim"])
+    compressed = layout.ratios[layer] != 0
+    # Ensure _rotary_cache["inv_freq"] & ["dev_freq"] are populated
+    _get_rotary_table_or_vec(pager.reader, compressed, rotary_dim, 100000, q_m.device)
+    cache = getattr(pager.reader, "_rotary_cache")
+    dev_freq = cache[("dev_freq", compressed, rotary_dim, q_m.device.type, q_m.device.index)]
+    with torch.xpu.device(q_m.device.index):
+        angles = positions_1d.to(dtype=torch.float32, device=q_m.device)[:, None] * dev_freq[None, :]
+        cos_m = angles.cos()
+        sin_m = angles.sin()
+        if (rotary_dim // 2) in (16, 32, 64, 128) and getattr(pager, "expert_backend", "auto") == "triton":
+            return fast_apply_rotary_qkv_multi(q_m, kv_m, cos_m, sin_m, rotary_dim, inverse=inverse)
+        if inverse:
+            sin_m = -sin_m
+        cos_b = cos_m[:, None, :]
+        sin_b = sin_m[:, None, :]
+
+        def _rot(x: torch.Tensor) -> torch.Tensor:
+            pairs = x[..., -rotary_dim:].float().reshape(*x.shape[:-1], -1, 2)
+            even, odd = pairs.unbind(-1)
+            rotated = torch.stack((even * cos_b - odd * sin_b, odd * cos_b + even * sin_b), dim=-1).reshape(
+                *x.shape[:-1], rotary_dim
+            )
+            return torch.cat((x[..., :-rotary_dim], rotated.to(x.dtype)), dim=-1)
+
+        return _rot(q_m), (_rot(kv_m) if kv_m is not None else None)
 
 
 def apply_rotary(
@@ -397,7 +438,7 @@ class PagedAttention:
         *,
         dtype: torch.dtype = torch.bfloat16,
         min_device_free_bytes: int = 512 * 1024**2,
-        block_cache: BlockWindowCache | None = None,
+        block_cache: BlockWindowCache | RingWindowCache | None = None,
     ) -> None:
         layout = AttentionLayout.from_reader(pager.reader)
         device = torch.device(device)
@@ -503,25 +544,28 @@ class PagedAttention:
             query, kv = apply_rotary(self.pager, self.layer, position, query, kv)
             slot = position % self.window
             if (
-                isinstance(self.cache, BlockWindowCache)
+                isinstance(self.cache, (BlockWindowCache, RingWindowCache))
                 and self.device.type == "xpu"
                 and getattr(self.pager, "expert_backend", "auto") == "triton"
                 and self.cache.blocks.stride(0) == self.cache.blocks.shape[1] * self.cache.blocks.stride(1)
             ):
                 from deepseek_triton_moe_fast import fast_gather_mla_history
 
-                self.cache._slot(position)
-                start_w = max(0, position - self.window + 1)
-                win_idx = (
-                    self.cache._flat_positions[start_w:position]
-                    if (start_w < position and self.cache._flat_positions is not None)
-                    else None
-                )
+                if isinstance(self.cache, RingWindowCache):
+                    win_idx = self.cache.win_indices(position)
+                else:
+                    self.cache._slot(position)
+                    start_w = max(0, position - self.window + 1)
+                    win_idx = (
+                        self.cache._flat_positions[start_w:position]
+                        if (start_w < position and self.cache._flat_positions is not None)
+                        else None
+                    )
                 history = fast_gather_mla_history(
                     self.cache.blocks, win_idx, kv, compressed, selected
                 )
             else:
-                if isinstance(self.cache, BlockWindowCache):
+                if isinstance(self.cache, (BlockWindowCache, RingWindowCache)):
                     history = self.cache.history(position, kv)
                 elif position < self.window:
                     history = torch.cat((self.cache[:position], kv), dim=0)
@@ -569,12 +613,17 @@ class PagedAttention:
         ):
             raise ValueError("Invalid attention cache commit")
         with torch.xpu.device(self.device.index):
-            if isinstance(self.cache, BlockWindowCache):
+            if isinstance(self.cache, (BlockWindowCache, RingWindowCache)):
                 self.cache.commit(position, kv)
             else:
                 slot = position % self.window
                 self.cache[slot].copy_(kv[0])
             self.next_position += 1
+
+    def rewind(self, new_position: int) -> None:
+        if new_position < 0 or new_position > self.next_position:
+            raise ValueError("Invalid attention rewind position")
+        self.next_position = new_position
 
     def append(
         self,
@@ -590,6 +639,262 @@ class PagedAttention:
         self.commit(position, kv)
         return output
 
+    def prepare_and_commit_multi(
+        self,
+        start_pos: int,
+        inputs_m: torch.Tensor,
+        *,
+        resolve_compressed_multi: Callable[
+            [torch.Tensor, torch.Tensor], list[tuple[torch.Tensor | None, torch.Tensor | None]]
+        ] | None = None,
+    ) -> torch.Tensor:
+        """Batched M <= 4 causal MLA: 1x QKV GEMM + 1x Q_B GEMM + 1x grouped Out_A + 1x Out_B GEMM."""
+        from deepseek_triton_moe_fast import pack_multi_tok_moe_tables_cpu
+        import numpy as np
+
+        m_rows = inputs_m.shape[0]
+        if start_pos != self.next_position:
+            raise ValueError("Expected next_position at start of multi-token attention")
+        sc = _cached_scalars(self.pager.reader)
+        heads = int(sc["heads"])
+        groups = int(sc["groups"])
+        rank = int(sc["rank"])
+        eps = float(sc["eps"])
+        prefix = f"blk.{self.layer}."
+        vram_cache = getattr(self.pager, "vram_cache", None)
+        if vram_cache is None or self.device.index != vram_cache.primary_device or self.dtype != torch.bfloat16:
+            outs = []
+            comp_list = None
+            for m_i in range(m_rows):
+                if resolve_compressed_multi is not None and comp_list is None:
+                    # Fallback single-token loop via single-row project_qkv
+                    ql_all, q_all, kv_all = [], [], []
+                    for j in range(m_rows):
+                        ql1, q1, kv1 = project_qkv(self.pager, self.layer, inputs_m[j : j + 1], min_device_free_bytes=self.min_device_free_bytes)
+                        ql_all.append(ql1); q_all.append(q1); kv_all.append(kv1)
+                    comp_list = resolve_compressed_multi(inputs_m, torch.cat(ql_all, dim=0))
+                cp, sl = comp_list[m_i] if comp_list is not None else (None, None)
+                o1, kv1 = self.prepare(start_pos + m_i, inputs_m[m_i : m_i + 1], compressed=cp, selected=sl)
+                self.commit(start_pos + m_i, kv1)
+                outs.append(o1)
+            return torch.cat(outs, dim=0)
+
+        with torch.xpu.device(self.device.index):
+            q_norm = _f32_on_device(self.pager, prefix + "attn_q_a_norm.weight", self.device)
+            kv_norm = _f32_on_device(self.pager, prefix + "attn_kv_a_norm.weight", self.device)
+            fused_qkv = vram_cache.get_dense_matrix(prefix + "_fused_q_a_kv.weight")
+            w_qb = vram_cache.get_dense_matrix(prefix + "attn_q_b.weight")
+            w_oa = vram_cache.get_dense_matrix(prefix + "attn_output_a.weight")
+            w_ob = vram_cache.get_dense_matrix(prefix + "attn_output_b.weight")
+            assert fused_qkv is not None and w_qb is not None and w_oa is not None and w_ob is not None
+
+            qa_t = self.pager.tensors[prefix + "attn_q_a.weight"]
+            qb_t = self.pager.tensors[prefix + "attn_q_b.weight"]
+            oa_t = self.pager.tensors[prefix + "attn_output_a.weight"]
+            ob_t = self.pager.tensors[prefix + "attn_output_b.weight"]
+            qa_rows = qa_t.data.shape[0]
+
+            # 1) Single BM=4 QKV GEMM + 1-launch split+RMSNorm + single BM=4 Q_B GEMM for all M tokens!
+            both_m = fast_ggml_mul_mat_vec_a8(fused_qkv, inputs_m, qa_t.tensor_type, fused_qkv.shape[0])
+            qlat_m, kv_m = fast_split_qkv_rmsnorm(both_m, q_norm, kv_norm, qa_rows, eps)
+            q_m = fast_ggml_mul_mat_vec_a8(w_qb, qlat_m, qb_t.tensor_type, w_qb.shape[0])
+
+            comp_pairs = (
+                resolve_compressed_multi(inputs_m, qlat_m)
+                if resolve_compressed_multi is not None
+                else [(None, None)] * m_rows
+            )
+
+            # 2) Fast 1-launch batched MLA when m_rows > 8 on RingWindowCache; step-by-step for M<=8 decode!
+            if m_rows > 8 and isinstance(self.cache, RingWindowCache):
+                self.cache._slot(start_pos + m_rows - 1)
+                pos_vec = torch.arange(start_pos, start_pos + m_rows, dtype=torch.int64, device=self.device)
+                q_rot_m, kv_rot_m = apply_rotary_multi(
+                    self.pager, self.layer, pos_vec,
+                    q_m.view(m_rows, heads, 512), kv_m.view(m_rows, 1, 512),
+                )
+                assert kv_rot_m is not None
+                win_idx_0 = self.cache.win_indices(start_pos)
+                p_len = 0 if win_idx_0 is None else win_idx_0.numel()
+                prior_kv = (
+                    self.cache.blocks[0].index_select(0, win_idx_0)
+                    if win_idx_0 is not None
+                    else kv_rot_m[:0]
+                )
+                base_p = start_pos - p_len
+                pos_i32 = pos_vec.to(torch.int32)
+                w_start_vec = torch.clamp(pos_i32 - self.window + 1, min=0)
+                w_len_vec = pos_i32 - w_start_vec + 1
+
+                last_comp = comp_pairs[-1][0]
+                if last_comp is None:
+                    kv_pool = torch.cat((prior_kv, kv_rot_m), dim=0)
+                    padded_k = (int(min(start_pos + m_rows, self.window)) + 15) // 16 * 16
+                    cols = torch.arange(padded_k, dtype=torch.int32, device=self.device)[None, :]
+                    idx_tail = torch.where(
+                        cols < w_len_vec[:, None],
+                        (w_start_vec - base_p)[:, None] + cols,
+                        -1,
+                    ).unsqueeze(1)
+                else:
+                    kv_pool = torch.cat((prior_kv, kv_rot_m, last_comp), dim=0)
+                    comp_offset = p_len + m_rows
+                    c_lens = [0 if s is None else s.numel() for _, s in comp_pairs]
+                    max_c = max(1, max(c_lens))
+                    c_len_vec = torch.tensor(c_lens, dtype=torch.int32, device=self.device)
+                    comp_mat = torch.zeros((m_rows, max_c), dtype=torch.int32, device=self.device)
+                    # Batch-copy contiguous runs with equal length (99% of prefill has c_len == top_k!)
+                    run_i = 0
+                    while run_i < m_rows:
+                        cl = c_lens[run_i]
+                        if cl == 0:
+                            run_i += 1
+                            continue
+                        run_end = run_i + 1
+                        while run_end < m_rows and c_lens[run_end] == cl:
+                            run_end += 1
+                        stacked = torch.stack(
+                            [comp_pairs[k][1] for k in range(run_i, run_end)], dim=0  # type: ignore[misc]
+                        ).to(torch.int32)
+                        comp_mat[run_i:run_end, :cl] = stacked
+                        run_i = run_end
+                    tot_len_vec = w_len_vec + c_len_vec
+                    padded_k = (self.window + max_c + 15) // 16 * 16
+                    cols = torch.arange(padded_k, dtype=torch.int32, device=self.device)[None, :]
+                    c_gidx = (cols - w_len_vec[:, None]).clamp(0, max_c - 1).to(torch.int64)
+                    c_vals = comp_offset + torch.gather(comp_mat, 1, c_gidx)
+                    w_vals = (w_start_vec - base_p)[:, None] + cols
+                    idx_tail = torch.where(
+                        cols < w_len_vec[:, None],
+                        w_vals,
+                        torch.where(cols < tot_len_vec[:, None], c_vals, -1),
+                    ).unsqueeze(1)
+
+                attn_m, _, _ = triton_bf16_mla_sparse_interface(
+                    q_rot_m, kv_pool, idx_tail, 512**-0.5, d_v=512, block_dpe=0, attn_sink=self.sink
+                )
+                del q_m, q_rot_m, kv_pool, idx_tail
+                rot_m, _ = apply_rotary_multi(
+                    self.pager, self.layer, pos_vec, attn_m.to(inputs_m.dtype), None, inverse=True
+                )
+                del attn_m
+                tail_n = min(m_rows, self.cache.ring_cap)
+                tail_slots = pos_vec[m_rows - tail_n :] % self.cache.ring_cap
+                self.cache.blocks[0].index_copy_(0, tail_slots, kv_rot_m[m_rows - tail_n :])
+                del kv_rot_m
+                self.next_position += m_rows
+                rot_2d = rot_m.reshape(m_rows * groups, -1)
+            else:
+                rot_outs: list[torch.Tensor] = []
+                idx_cache = getattr(self.pager, "_mla_indices_cache", None)
+                if idx_cache is None:
+                    idx_cache = {}
+                    setattr(self.pager, "_mla_indices_cache", idx_cache)
+                use_fast_hist = (
+                    isinstance(self.cache, (BlockWindowCache, RingWindowCache))
+                    and self.cache.blocks.stride(0) == self.cache.blocks.shape[1] * self.cache.blocks.stride(1)
+                )
+                for m_i in range(m_rows):
+                    pos = start_pos + m_i
+                    q_1 = q_m[m_i : m_i + 1].view(1, heads, 512)
+                    kv_1 = kv_m[m_i : m_i + 1].view(1, 1, 512)
+                    q_r, kv_r = apply_rotary(self.pager, self.layer, pos, q_1, kv_1)
+                    assert kv_r is not None
+                    comp_m, sel_m = comp_pairs[m_i]
+                    if use_fast_hist:
+                        if isinstance(self.cache, RingWindowCache):
+                            win_idx = self.cache.win_indices(pos)
+                        else:
+                            assert isinstance(self.cache, BlockWindowCache)
+                            self.cache._slot(pos)
+                            start_w = max(0, pos - self.window + 1)
+                            win_idx = (
+                                self.cache._flat_positions[start_w:pos]
+                                if (start_w < pos and self.cache._flat_positions is not None)
+                                else None
+                            )
+                        history = fast_gather_mla_history(self.cache.blocks, win_idx, kv_r, comp_m, sel_m)
+                    else:
+                        slot = pos % self.window
+                        if isinstance(self.cache, (BlockWindowCache, RingWindowCache)):
+                            history = self.cache.history(pos, kv_r)
+                        elif pos < self.window:
+                            history = torch.cat((self.cache[:pos], kv_r), dim=0)
+                        else:
+                            history = torch.cat((self.cache[slot + 1 :], self.cache[:slot], kv_r), dim=0)
+                        if comp_m is not None and sel_m is not None:
+                            history = torch.cat((history, comp_m.index_select(0, sel_m)), dim=0)
+
+                    h_len = history.shape[0]
+                    idx_key = (self.device.index, h_len)
+                    indices = idx_cache.get(idx_key)
+                    if indices is None:
+                        padded = (h_len + 15) // 16 * 16
+                        indices = torch.full((1, 1, padded), -1, dtype=torch.int32, device=self.device)
+                        indices[0, 0, :h_len] = torch.arange(h_len, dtype=torch.int32, device=self.device)
+                        idx_cache[idx_key] = indices
+                    attn_1, _, _ = triton_bf16_mla_sparse_interface(
+                        q_r, history, indices, 512**-0.5, d_v=512, block_dpe=0, attn_sink=self.sink
+                    )
+                    rot_1, _ = apply_rotary(self.pager, self.layer, pos, attn_1.to(inputs_m.dtype), None, inverse=True)
+                    rot_outs.append(rot_1)
+                    self.commit(pos, kv_r)
+                rot_2d = torch.cat(rot_outs, dim=0).reshape(m_rows * groups, -1)
+
+            # 3) Grouped Out_A (BM=32 when M>=32, BM=4 when M<32) + Out_B GEMM!
+            out_a_bm = 32 if m_rows >= 32 else 4
+            align_cache = getattr(self.pager, "_attn_multi_group_align", None)
+            if align_cache is None:
+                align_cache = {}
+                setattr(self.pager, "_attn_multi_group_align", align_cache)
+            mg_key = (self.device.index, m_rows, groups, out_a_bm)
+            mg_tbl = align_cache.get(mg_key)
+            if mg_tbl is None:
+                max_blks = ((m_rows + out_a_bm - 1) // out_a_bm) * groups
+                s_np = np.zeros((max_blks * out_a_bm,), dtype=np.int32)
+                e_np = np.zeros((max_blks,), dtype=np.int32)
+                nb = pack_multi_tok_moe_tables_cpu(
+                    [list(range(groups)) for _ in range(m_rows)], groups, s_np, e_np, block_m=out_a_bm
+                )
+                mg_tbl = (
+                    torch.from_numpy(s_np[: nb * out_a_bm]).to(self.device),
+                    torch.from_numpy(e_np[:nb]).to(self.device),
+                    torch.tensor([nb * out_a_bm], dtype=torch.int32, device=self.device),
+                )
+                align_cache[mg_key] = mg_tbl
+            s_tbl, e_tbl, p_tbl = mg_tbl
+            w_grouped = w_oa.reshape(groups, rank, w_oa.shape[1])
+            go_m = fast_ggml_moe_a8_triton(
+                rot_2d, w_grouped, s_tbl, e_tbl, p_tbl,
+                oa_t.tensor_type, rank, 1, m_rows * groups, block_m=out_a_bm,
+            ).reshape(m_rows, groups * rank)
+            return fast_ggml_mul_mat_vec_a8(w_ob, go_m, ob_t.tensor_type, w_ob.shape[0])
+
+
+def _dense_proj_multi(
+    pager: BoundedGGUFReader,
+    name: str,
+    inputs_m: torch.Tensor,
+    min_device_free_bytes: int,
+) -> torch.Tensor:
+    m_rows = inputs_m.shape[0]
+    if m_rows == 1:
+        return paged_matvec(pager, name, inputs_m, min_device_free_bytes)
+    t = pager.tensors[name]
+    vram_cache = getattr(pager, "vram_cache", None)
+    if vram_cache is not None and inputs_m.device.index == vram_cache.primary_device:
+        resident = vram_cache.get_dense_matrix(name)
+        if resident is not None:
+            return fast_ggml_mul_mat_vec_a8(resident, inputs_m, t.tensor_type, resident.shape[0])
+    if int(t.tensor_type) == 0:
+        w_f32 = _f32_on_device(pager, name, inputs_m.device)
+        out = inputs_m.float() @ w_f32.T
+        return out if inputs_m.dtype == torch.float32 else out.to(inputs_m.dtype)
+    return torch.cat(
+        [paged_matvec(pager, name, inputs_m[i : i + 1], min_device_free_bytes) for i in range(m_rows)],
+        dim=0,
+    )
+
 
 def select_compressed(
     pager: BoundedGGUFReader,
@@ -602,6 +907,7 @@ def select_compressed(
     candidate_blocks: torch.Tensor | None = None,
     min_device_free_bytes: int = 512 * 1024**2,
     trusted_candidates: bool = False,
+    preprojected: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
     """Select visible compressed rows at an index-source layer."""
     if isinstance(layer, bool) or isinstance(position, bool):
@@ -672,13 +978,16 @@ def select_compressed(
             if free < min_device_free_bytes + score_bytes + temporary_bytes:
                 raise MemoryError("Insufficient XPU memory headroom for compressed indexer")
         prefix = f"blk.{layer}."
-        query = paged_matvec(
-            pager, prefix + "indexer.attn_q_b.weight",
-            query_latent, min_device_free_bytes,
-        )
-        weights = paged_matvec(
-            pager, prefix + "indexer.proj.weight", hidden, min_device_free_bytes,
-        )
+        if preprojected is not None:
+            query, weights = preprojected
+        else:
+            query = paged_matvec(
+                pager, prefix + "indexer.attn_q_b.weight",
+                query_latent, min_device_free_bytes,
+            )
+            weights = paged_matvec(
+                pager, prefix + "indexer.proj.weight", hidden, min_device_free_bytes,
+            )
         if query.shape[1] != heads * width or weights.shape[1] != heads:
             raise ValueError("Compressed-indexer projection dimensions do not match")
         query = query.reshape(1, heads, width)
@@ -686,7 +995,7 @@ def select_compressed(
         inv_scale = (heads * width) ** -0.5
         use_fast_idx = (
             getattr(pager, "expert_backend", "auto") == "triton"
-            and keys.shape[0] <= 8192
+            and keys.shape[0] <= 1048576
             and heads in (16, 32, 64, 128)
             and width in (64, 128, 256)
         )
@@ -767,6 +1076,23 @@ class CompressedKV:
         self.next_position = 0
         self.pending: tuple[torch.Tensor, torch.Tensor] | None = None
         self.pending_dtype: torch.dtype | None = None
+        self._even_pending: dict[int, tuple[torch.Tensor, torch.Tensor, torch.dtype]] = {}
+
+    def rewind(self, new_position: int) -> None:
+        if new_position < 0 or new_position > self.next_position:
+            raise ValueError("Invalid compressed-KV rewind position")
+        for k in [p for p in self._even_pending if p >= new_position]:
+            del self._even_pending[k]
+        if self.ratio == 2 and (new_position % 2 == 1):
+            saved = self._even_pending.get(new_position - 1)
+            if saved is None:
+                raise RuntimeError(f"Missing saved even pending state at {new_position - 1}")
+            self.pending = (saved[0], saved[1])
+            self.pending_dtype = saved[2]
+        else:
+            self.pending = None
+            self.pending_dtype = None
+        self.next_position = new_position
 
     def append(
         self, position: int, inputs: torch.Tensor
@@ -810,6 +1136,10 @@ class CompressedKV:
                 if self.pending is None:
                     self.pending = (latent, score)
                     self.pending_dtype = inputs.dtype
+                    self._even_pending[position] = (latent, score, inputs.dtype)
+                    if len(self._even_pending) > 16:
+                        oldest = min(self._even_pending)
+                        del self._even_pending[oldest]
                     self.next_position += 1
                     return None
                 old_latent, old_score = self.pending
@@ -835,3 +1165,105 @@ class CompressedKV:
             self.pending_dtype = None
             self.next_position += 1
             return start, latent, index_key
+
+    def append_multi_tensors(
+        self, start_pos: int, inputs_m: torch.Tensor
+    ) -> tuple[list[int], torch.Tensor | None, torch.Tensor | None]:
+        """Vectorized [M, H] compressed-KV + indexer-key projection & RoPE."""
+        m_rows = inputs_m.shape[0]
+        if m_rows == 1:
+            one = self.append(start_pos, inputs_m)
+            if one is None:
+                return [], None, None
+            return [start_pos], one[1], one[2]
+        if start_pos != self.next_position:
+            raise ValueError("Expected next_position at start of append_multi")
+        pager, layer = self.pager, self.layer
+        prefix = f"blk.{layer}."
+        epsilon = float(_cached_scalars(pager.reader)["eps"])
+        with torch.xpu.device(inputs_m.device.index):
+            proj_in = inputs_m.float()
+            lat_all = _dense_proj_multi(
+                pager, prefix + "attn_compressor_kv.weight", proj_in, self.min_device_free_bytes
+            )
+            norm = _f32_on_device(pager, prefix + "attn_compressor_norm.weight", inputs_m.device)
+            index_norm = _f32_on_device(pager, prefix + "indexer.k_norm.weight", inputs_m.device)
+
+            if self.ratio == 1:
+                emit_pos = list(range(start_pos, start_pos + m_rows))
+                rot_pos = torch.arange(start_pos, start_pos + m_rows, dtype=torch.int64, device=inputs_m.device)
+                lat_cat = _normalize(lat_all, norm, epsilon).to(inputs_m.dtype)
+                self.next_position += m_rows
+            else:
+                sc_all = _dense_proj_multi(
+                    pager, prefix + "attn_compressor_gate.weight", proj_in, self.min_device_free_bytes
+                )
+                cur_i = 0
+                emit_pos = []
+                lead_lat: torch.Tensor | None = None
+                if self.pending is not None:
+                    old_lat, old_sc = self.pending
+                    scores0 = torch.stack((old_sc.float(), sc_all[0:1].float()))
+                    lats0 = torch.stack((old_lat.float(), lat_all[0:1].float()))
+                    lead_lat = (lats0 * torch.softmax(scores0, dim=0)).sum(dim=0)
+                    emit_pos.append(start_pos)
+                    self.pending = None
+                    self.pending_dtype = None
+                    cur_i = 1
+
+                rem = m_rows - cur_i
+                n_pairs = rem // 2
+                mid_lats: torch.Tensor | None = None
+                if n_pairs > 0:
+                    p_end = cur_i + n_pairs * 2
+                    l_pair = lat_all[cur_i:p_end].float().view(n_pairs, 2, -1)
+                    s_pair = sc_all[cur_i:p_end].float().view(n_pairs, 2, -1)
+                    mid_lats = (l_pair * torch.softmax(s_pair, dim=1)).sum(dim=1)
+                    # Record last 8 even positions for speculative rewind safety
+                    keep_from = max(0, n_pairs - 8)
+                    for p_idx in range(keep_from, n_pairs):
+                        ev_i = cur_i + p_idx * 2
+                        ev_pos = start_pos + ev_i
+                        self._even_pending[ev_pos] = (
+                            lat_all[ev_i : ev_i + 1], sc_all[ev_i : ev_i + 1], inputs_m.dtype
+                        )
+                    while len(self._even_pending) > 16:
+                        del self._even_pending[min(self._even_pending)]
+                    emit_pos.extend(start_pos + cur_i + 2 * k + 1 for k in range(n_pairs))
+                    cur_i = p_end
+
+                if cur_i < m_rows:
+                    ev_pos = start_pos + cur_i
+                    l_last = lat_all[cur_i : cur_i + 1]
+                    s_last = sc_all[cur_i : cur_i + 1]
+                    self.pending = (l_last, s_last)
+                    self.pending_dtype = inputs_m.dtype
+                    self._even_pending[ev_pos] = (l_last, s_last, inputs_m.dtype)
+                    while len(self._even_pending) > 16:
+                        del self._even_pending[min(self._even_pending)]
+
+                self.next_position += m_rows
+                parts = [t for t in (lead_lat, mid_lats) if t is not None]
+                if not parts:
+                    return [], None, None
+                raw_cat = parts[0] if len(parts) == 1 else torch.cat(parts, dim=0)
+                lat_cat = _normalize(raw_cat, norm, epsilon).to(inputs_m.dtype)
+                rot_pos = torch.tensor(
+                    [p + 1 - self.ratio for p in emit_pos], dtype=torch.int64, device=inputs_m.device
+                )
+
+            ik_cat = _dense_proj_multi(
+                pager, prefix + "indexer.attn_k.weight", lat_cat, self.min_device_free_bytes
+            )
+            ik_norm = _normalize(ik_cat, index_norm, epsilon)
+            l_rot_all, _ = apply_rotary_multi(pager, layer, rot_pos, lat_cat.unsqueeze(1), None)
+            k_rot_all, _ = apply_rotary_multi(pager, layer, rot_pos, ik_norm.unsqueeze(1), None)
+            return emit_pos, l_rot_all, k_rot_all
+
+    def append_multi(
+        self, start_pos: int, inputs_m: torch.Tensor
+    ) -> list[tuple[int, torch.Tensor, torch.Tensor]]:
+        emit_pos, l_rot, k_rot = self.append_multi_tensors(start_pos, inputs_m)
+        if not emit_pos or l_rot is None or k_rot is None:
+            return []
+        return [(p, l_rot[i : i + 1], k_rot[i : i + 1]) for i, p in enumerate(emit_pos)]

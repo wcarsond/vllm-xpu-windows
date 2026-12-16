@@ -112,3 +112,62 @@ def engram_forward(
         magnitude = dot.abs().clamp(min=1e-6).sqrt()
         gate = torch.sigmoid(torch.where(dot < 0, -magnitude, magnitude))
         return (x + value * gate).to(hidden.dtype)
+
+
+def engram_forward_multi(
+    pager: BoundedGGUFReader,
+    layer: int,
+    row_ids_per_tok: list[Sequence[int]],
+    hidden_m: torch.Tensor,
+    *,
+    rms_epsilon: float = 1e-20,
+    min_device_free_bytes: int = 512 * 1024**2,
+) -> torch.Tensor:
+    """Batched [M, 4, H] Engram lookup + single BM=64 engram_kv GEMM across M tokens."""
+    from deepseek_xpu_attention import _dense_proj_multi
+
+    m_rows, _, width = hidden_m.shape
+    if m_rows == 1:
+        return engram_forward(
+            pager, layer, row_ids_per_tok[0], hidden_m,
+            rms_epsilon=rms_epsilon, min_device_free_bytes=min_device_free_bytes,
+        )
+    tensor = pager.tensors["per_layer_token_embd.weight"]
+    emb_w = int(tensor.shape[0])
+    emb_dtype = torch.float32 if hidden_m.dtype == torch.float32 else torch.bfloat16
+
+    unique_rids = list(dict.fromkeys(int(r) for row in row_ids_per_tok for r in row))
+    rid_to_u = {r: idx for idx, r in enumerate(unique_rids)}
+    flat_u_idx = [rid_to_u[int(r)] for row in row_ids_per_tok for r in row]
+    k_per_tok = len(row_ids_per_tok[0])
+
+    with torch.xpu.device(hidden_m.device.index):
+        packed_u = pager.read_engram_rows(unique_rids)
+        deq_u = ggml_dequantize(
+            torch.from_numpy(packed_u).to(hidden_m.device),
+            tensor.tensor_type,
+            len(unique_rids),
+            emb_w,
+            emb_dtype,
+        )
+        u_idx_dev = torch.tensor(flat_u_idx, dtype=torch.int64, device=hidden_m.device)
+        rows_m = deq_u.index_select(0, u_idx_dev).reshape(m_rows, k_per_tok * emb_w)
+        kv_m = _dense_proj_multi(
+            pager, f"blk.{layer}.engram_kv.weight", rows_m, min_device_free_bytes
+        ).float()
+        key = kv_m[:, : 4 * width].reshape(m_rows, 4, width)
+        value = kv_m[:, 4 * width :].reshape(m_rows, 1, width)
+        read_f32_xpu = getattr(pager, "read_f32_xpu", None)
+        combined_gate = (
+            read_f32_xpu(f"blk.{layer}.engram_gate.weight", hidden_m.device)
+            if read_f32_xpu is not None
+            else torch.from_numpy(pager.read_f32_tensor(f"blk.{layer}.engram_gate.weight")).to(hidden_m.device)
+        )
+        x = hidden_m.float()
+        norm_x = torch.rsqrt(x.square().mean(dim=-1, keepdim=True) + rms_epsilon)
+        norm_key = torch.rsqrt(key.square().mean(dim=-1, keepdim=True) + rms_epsilon)
+        dot = (x * key * combined_gate.unsqueeze(0)).sum(dim=-1, keepdim=True)
+        dot = dot * norm_x * norm_key / width**0.5
+        magnitude = dot.abs().clamp(min=1e-6).sqrt()
+        gate = torch.sigmoid(torch.where(dot < 0, -magnitude, magnitude))
+        return (x + value * gate).to(hidden_m.dtype)

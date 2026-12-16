@@ -123,9 +123,17 @@ class PagedModelState(ModelState):
         if self.model.batch is None:
             raise RuntimeError("The paged KV cache is not initialized")
         self.saw_request = True
-        self.model.batch.add_request(
-            new_req_data.req_id, computed_tokens=new_req_data.num_computed_tokens
-        )
+        p_toks = getattr(new_req_data, "prompt_token_ids", None)
+        if p_toks is not None:
+            self.model.batch.add_request(
+                new_req_data.req_id,
+                computed_tokens=new_req_data.num_computed_tokens,
+                prompt_token_ids=p_toks,
+            )
+        else:
+            self.model.batch.add_request(
+                new_req_data.req_id, computed_tokens=new_req_data.num_computed_tokens
+            )
 
     def remove_request(self, req_id):
         if self.model.batch is not None:
@@ -170,6 +178,10 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
         super().__init__()
         model_config = vllm_config.model_config
         parallel = vllm_config.parallel_config
+        spec = vllm_config.speculative_config
+        bad_spec = spec is not None and getattr(spec, "method", None) not in (
+            "suffix", "ngram", "ngram_gpu"
+        )
         if (
             not model_config.enforce_eager
             or model_config.dtype not in (torch.bfloat16, torch.float32)
@@ -180,7 +192,7 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             or parallel.decode_context_parallel_size != 1
             or parallel.use_ubatching
             or vllm_config.cache_config.enable_prefix_caching
-            or vllm_config.speculative_config is not None
+            or bad_spec
             or vllm_config.lora_config is not None
         ):
             raise ValueError(
@@ -197,7 +209,21 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             extensions = os.environ.get("TRITON_INTEL_DEVICE_EXTENSIONS", "").split()
             if "cl_intel_subgroup_matrix_multiply_accumulate" not in extensions:
                 raise ValueError("Triton expert backend requires the Intel matrix extension")
-        self.pager = BoundedGGUFReader(path)
+        min_commit = int(
+            os.environ.get("DEEPSEEK_MIN_COMMIT_BYTES", str(LOADING_COMMIT_FLOOR))
+        )
+        min_physical = int(
+            os.environ.get("DEEPSEEK_MIN_PHYSICAL_BYTES", str(PHYSICAL_FLOOR))
+        )
+        max_read_bytes = int(
+            os.environ.get("DEEPSEEK_MAX_READ_BYTES", str(256 * 1024**2))
+        )
+        self.pager = BoundedGGUFReader(
+            path,
+            max_read_bytes=max_read_bytes,
+            min_commit_bytes=min_commit,
+            min_physical_bytes=min_physical,
+        )
         validate_checkpoint(self.pager)
         validate_model_config(model_config, self.pager)
         self.pager.expert_backend = backend
@@ -207,12 +233,6 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
         vram_raw = os.environ.get("DEEPSEEK_VRAM_CACHE_BYTES", "0").strip().lower()
         min_vram_free = int(
             os.environ.get("DEEPSEEK_MIN_VRAM_FREE_BYTES", str(DEFAULT_MIN_VRAM_FREE_BYTES))
-        )
-        min_commit = int(
-            os.environ.get("DEEPSEEK_MIN_COMMIT_BYTES", str(LOADING_COMMIT_FLOOR))
-        )
-        min_physical = int(
-            os.environ.get("DEEPSEEK_MIN_PHYSICAL_BYTES", str(PHYSICAL_FLOOR))
         )
         if vram_raw == "auto":
             avail_commit, _ = memory()
@@ -291,11 +311,8 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
         self.max_requests = vllm_config.scheduler_config.max_num_seqs
         self.window = int(self.pager.reader.fields["deepseek41.attention.sliding_window"].contents())
         self.block_size = vllm_config.cache_config.block_size
+        self.allow_rewind = vllm_config.speculative_config is not None
         self.sources = sorted(set(self.layout.kv_sources) - {-1})
-        self.window_layers = nn.ModuleList(
-            PagedCacheLayer(vllm_config, f"{prefix}.paged_window.{i}")
-            for i in range(len(self.layout.ratios))
-        )
         self.source_layers = nn.ModuleDict({
             str(i): PagedCacheLayer(vllm_config, f"{prefix}.paged_compressed.{i}")
             for i in self.sources
@@ -313,16 +330,17 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
                 raise ValueError(f"Unexpected vLLM cache layout: {tuple(cache.shape)}")
             return cache.squeeze(1).unsqueeze(2)
 
-        windows = [view(layer)[..., :512] for layer in self.window_layers]
         compressed = {
             source: (view(self.source_layers[str(source)])[..., :512],
                      view(self.source_layers[str(source)])[..., 512:])
             for source in self.sources
         }
-        pool = PagedBlockPool(windows, compressed, self.layout.ratios, self.window)
+        pool = PagedBlockPool(None, compressed, self.layout.ratios, self.window)
         self.batch = PagedBatch(
             self.pager, max_positions=self.max_positions, max_requests=self.max_requests,
             device=self.device, dtype=self.dtype, block_pool=pool,
+            allow_rewind=self.allow_rewind,
+            allow_prefix_reuse=(self.max_requests == 1),
         )
 
     def embed_input_ids(self, input_ids):
@@ -348,6 +366,8 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             raise RuntimeError("Missing paged DeepSeek request block tables")
         for req_id, table in zip(request_ids, block_tables):
             self.batch.set_block_table(req_id, table)
+        if input_ids.device.type == "xpu":
+            torch.xpu.current_stream(input_ids.device).synchronize()
         if input_ids.shape == positions.shape and input_ids.device == positions.device:
             tp = torch.stack((input_ids, positions)).cpu().tolist()
             tokens, pos_list = tp[0], tp[1]
@@ -359,6 +379,20 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
     def compute_logits(self, hidden_states):
         if hidden_states.ndim == 2 and hidden_states.shape[0] == 1:
             return paged_matvec(self.pager, "output.weight", hidden_states, 512 * 1024**2)
+        if hidden_states.ndim == 2 and 1 < hidden_states.shape[0] <= 8192 and hidden_states.device.type == "xpu":
+            vram_cache = getattr(self.pager, "vram_cache", None)
+            resident = (
+                vram_cache.get_dense_matrix("output.weight")
+                if vram_cache is not None and hidden_states.device.index == vram_cache.primary_device
+                else None
+            )
+            if resident is not None:
+                from deepseek_triton_moe_fast import fast_ggml_mul_mat_vec_a8
+
+                out_t = self.pager.tensors["output.weight"]
+                return fast_ggml_mul_mat_vec_a8(
+                    resident, hidden_states.contiguous(), out_t.tensor_type, out_t.data.shape[0]
+                )
         return torch.cat([
             paged_matvec(self.pager, "output.weight", row.unsqueeze(0), 512 * 1024**2)
             for row in hidden_states

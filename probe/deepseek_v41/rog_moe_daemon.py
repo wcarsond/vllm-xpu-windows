@@ -33,10 +33,13 @@ import torch
 import torch.nn.functional as F
 
 from deepseek_triton_moe_fast import (
+    accumulate_moe_wave_pairs,
     build_exact_1tok_moe_tables,
     fast_clamped_swiglu_split,
     fast_ggml_moe_a8_triton,
     fast_weighted_expert_sum,
+    fast_weighted_expert_sum_multi,
+    pack_multi_tok_moe_tables_cpu,
 )
 from vllm.model_executor.layers.fused_moe.fused_moe import moe_align_block_size
 from vllm_gguf_plugin.ops import get_triton_moe_block_m
@@ -108,20 +111,38 @@ class _SegmentedLRU:
         if len(self.protected) < self.protected_cap:
             self.protected[key] = slot
             return
-        vic_k = next(iter(self.protected))
-        if new_f > self.freq.get(vic_k, 0):
-            dem_k, dem_s = self.protected.popitem(last=False)
-            self.probation[dem_k] = dem_s
+        dem_k, dem_s = self.protected.popitem(last=False)
+        self.probation[dem_k] = dem_s
+        self.protected[key] = slot
+
+    def seed(self, key: tuple[int, int], slot: int, *, protected: bool = False) -> None:
+        if protected and self.protected_cap > 0 and len(self.protected) < self.protected_cap:
             self.protected[key] = slot
+            self.freq[key] = 2
         else:
             self.probation[key] = slot
+            self.freq[key] = 0
 
-    def seed(self, key: tuple[int, int], slot: int) -> None:
-        self.probation[key] = slot
-        self.freq[key] = 1
+    def _pop_victim(
+        self,
+        q: OrderedDict[tuple[int, int], int],
+        exclude_slots: set[int] | None,
+    ) -> tuple[tuple[int, int], int] | None:
+        if not q:
+            return None
+        if not exclude_slots:
+            return q.popitem(last=False)
+        for k, s in q.items():
+            if s not in exclude_slots:
+                del q[k]
+                return k, s
+        return None
 
     def insert_or_evict(
-        self, key: tuple[int, int], free_slots: list[int]
+        self,
+        key: tuple[int, int],
+        free_slots: list[int],
+        exclude_slots: set[int] | None = None,
     ) -> tuple[int, tuple[int, int] | None]:
         existing = self.get(key)
         if existing is not None:
@@ -132,21 +153,21 @@ class _SegmentedLRU:
         evicted_key: tuple[int, int] | None = None
         if free_slots:
             slot = free_slots.pop()
-        elif self.probation:
-            evicted_key, slot = self.probation.popitem(last=False)
         else:
-            evicted_key, slot = self.protected.popitem(last=False)
+            picked = self._pop_victim(self.probation, exclude_slots)
+            if picked is None:
+                picked = self._pop_victim(self.protected, exclude_slots)
+            if picked is None:
+                raise RuntimeError("No unpinned LRU victim slot available")
+            evicted_key, slot = picked
 
-        if self.protected_cap > 0 and len(self.protected) < self.protected_cap and new_f >= 2:
-            self.protected[key] = slot
-        elif self.protected_cap > 0 and self.protected:
-            vic_k = next(iter(self.protected))
-            if new_f > self.freq.get(vic_k, 1):
+        if self.protected_cap > 0 and new_f >= 2:
+            if len(self.protected) < self.protected_cap:
+                self.protected[key] = slot
+            else:
                 dem_k, dem_s = self.protected.popitem(last=False)
                 self.probation[dem_k] = dem_s
                 self.protected[key] = slot
-            else:
-                self.probation[key] = slot
         else:
             self.probation[key] = slot
         return slot, evicted_key
@@ -158,6 +179,7 @@ CMD_EXEC = 1
 CMD_PING = 2
 CMD_STATS = 3
 CMD_RESET_STATS = 4
+CMD_EXEC_MULTI = 5
 
 
 def _mac(key: bytes, label: bytes, a: bytes, b: bytes) -> bytes:
@@ -266,6 +288,18 @@ class RogShardMoEEngine:
             for slots in range(1, max_experts_per_layer + 1)
         }
 
+        # Multi-token (M <= 8192) pre-allocated pinned/device tables + input slab
+        self._m_pack_pin = torch.empty((8192 * self._x_bytes + 1048576,), dtype=torch.uint8, device="cpu", pin_memory=True)
+        self._m_pack_dev = torch.empty((8192 * self._x_bytes + 1048576,), dtype=torch.uint8, device=self.device)
+        self._m_s_off = 8192 * self._x_bytes
+        self._m_e_off = self._m_s_off + 131072 * 4
+        self._m_w_off = self._m_e_off + 32768 * 4
+        self._m_p_off = self._m_w_off + 65536 * 4
+        self._m_s_np = self._m_pack_pin[self._m_s_off : self._m_e_off].view(torch.int32).numpy()
+        self._m_e_np = self._m_pack_pin[self._m_e_off : self._m_w_off].view(torch.int32).numpy()
+        self._m_w_np = self._m_pack_pin[self._m_w_off : self._m_p_off].view(torch.float32).numpy()
+        self._m_p_np = self._m_pack_pin[self._m_p_off : self._m_p_off + 4].view(torch.int32).numpy()
+
         # Group layers by down qtype (12=Q4_K vs 14=Q6_K) for 100% contiguous zero-copy slabs!
         qgroups: dict[int, dict[str, int]] = {}
         for lay in self.layer_layouts:
@@ -283,22 +317,25 @@ class RogShardMoEEngine:
             qgroups[dq]["count"] += 1
         self.qgroups = qgroups
 
+        self.num_scratch_slots = max(16, max_experts_per_layer)
         free_after_ws, _ = torch.xpu.mem_get_info(0)
         usable_vram = min(vram_budget_bytes, max(0, free_after_ws - min_vram_free_bytes))
-        tail_reserve = sum(max_experts_per_layer * g["slot_bytes"] for g in qgroups.values())
+        tail_reserve = sum(self.num_scratch_slots * g["slot_bytes"] for g in qgroups.values())
         lru_budget = max(0, usable_vram - tail_reserve)
 
         self.gu_slabs: dict[int, torch.Tensor] = {}
         self.dn_slabs: dict[int, torch.Tensor] = {}
         self.vram_lrus: dict[int, _SegmentedLRU] = {}
         self.free_vram_slots: dict[int, list[int]] = {}
+        self.scratch_base: dict[int, int] = {}
         total_weight_layers = sum(g["count"] for g in qgroups.values())
         self.num_vram_slots = 0
         alloc_bytes = 0
         for dq, g in sorted(qgroups.items()):
             share = int(lru_budget * (g["count"] / max(1, total_weight_layers)))
             nslots = share // g["slot_bytes"]
-            total_s = nslots + max_experts_per_layer
+            total_s = nslots + self.num_scratch_slots
+            self.scratch_base[dq] = nslots
             self.gu_slabs[dq] = torch.empty(
                 (total_s, g["g_rows"] + g["u_rows"], g["gu_rb"]), dtype=torch.uint8, device=self.device
             )
@@ -316,17 +353,19 @@ class RogShardMoEEngine:
             flush=True,
         )
 
-        # Open O_DIRECT cursors on shard2.bin
+        # Open O_DIRECT cursors for PP waves + buffered page-cache cursors for M<=16 TG decode!
         self.shard_path = str(shard_path)
         o_flags = os.O_RDONLY | getattr(os, "O_DIRECT", 0)
         self.fds = [os.open(self.shard_path, o_flags) for _ in range(cursors)]
+        self.decode_fds = [os.open(self.shard_path, os.O_RDONLY) for _ in range(cursors)]
 
         # 2-bank 4KiB page-aligned mmap DMA arena (O_DIRECT requires struct-page user pages, not VM_PFNMAP zeMemAllocHost)
-        self.slots_per_bank = max_experts_per_layer
+        self.slots_per_bank = max(32, max_experts_per_layer) if vram_budget_bytes > 0 else max_experts_per_layer
         self.total_dma_slots = self.slots_per_bank * 2
         self.dma_stride = ((self.max_record_stride + ALIGNMENT - 1) // ALIGNMENT) * ALIGNMENT
         self._dma_mmap = mmap.mmap(-1, self.total_dma_slots * self.dma_stride, access=mmap.ACCESS_WRITE)
         self.dma_np = np.frombuffer(self._dma_mmap, dtype=np.uint8)
+        self.dma_np[::4096] = 0  # Pre-fault all 4KiB pages once so O_DIRECT never pays page-fault latency!
         self.dma_tensor = torch.from_numpy(self.dma_np)
         self.dma_events = [threading.Event() for _ in range(self.total_dma_slots)]
         self.dma_errors: list[BaseException | None] = [None] * self.total_dma_slots
@@ -359,17 +398,19 @@ class RogShardMoEEngine:
 
         # Pre-warm VRAM slots AND disjoint DDR RAM slots sequentially from shard2.bin!
         priors = meta.get("ranked_priors", {}).get(str(shard_id), [])
-        chosen_all: list[tuple[int, int, int]] = []
-        chosen_ram: list[tuple[int, int]] = []
+        chosen_all: list[tuple[int, int, int, bool]] = []
+        chosen_ram: list[tuple[int, int, bool]] = []
         counts_by_dq = {dq: 0 for dq in qgroups}
         for l_raw, eid_raw, _sc in priors:
             l_i = int(l_raw)
             dq = int(self.layer_layouts[l_i]["down"]["qtype"])
             if counts_by_dq[dq] < self.vram_lrus[dq].capacity:
+                is_prot = counts_by_dq[dq] < self.vram_lrus[dq].protected_cap
                 counts_by_dq[dq] += 1
-                chosen_all.append((l_i, int(eid_raw), dq))
+                chosen_all.append((l_i, int(eid_raw), dq, is_prot))
             elif len(chosen_ram) < self.num_ram_slots:
-                chosen_ram.append((l_i, int(eid_raw)))
+                is_r_prot = len(chosen_ram) < self.ram_lru.protected_cap
+                chosen_ram.append((l_i, int(eid_raw), is_r_prot))
         chosen_all.sort(key=lambda item: (item[0], item[1]))
         chosen_ram.sort(key=lambda item: (item[0], item[1]))
         if chosen_all or chosen_ram:
@@ -377,15 +418,15 @@ class RogShardMoEEngine:
             fd0 = self.fds[0]
             scratch_view = memoryview(self.dma_np[: self.dma_stride])
             warm_bytes = 0
-            for l, eid, dq in chosen_all:
+            for l, eid, dq, is_prot in chosen_all:
                 slot_idx = self.free_vram_slots[dq].pop()
                 off, rs = self._record_loc(l, eid)
                 self._pread_aligned(fd0, scratch_view[:rs], off, rs)
                 self._pack_record_into_vram_slot(l, self.dma_tensor[:rs], slot_idx)
-                self.vram_lrus[dq].seed((l, eid), slot_idx)
+                self.vram_lrus[dq].seed((l, eid), slot_idx, protected=is_prot)
                 warm_bytes += self.qgroups[dq]["slot_bytes"]
             g_u_m = self.max_gate_bytes + self.max_up_bytes
-            for l, eid in chosen_ram:
+            for l, eid, is_r_prot in chosen_ram:
                 assert self.ram_tensor is not None
                 rslot = self.free_ram_slots.pop()
                 off, rs = self._record_loc(l, eid)
@@ -399,7 +440,7 @@ class RogShardMoEEngine:
                 dst_r[:gb_r].copy_(rec_r[:gb_r], non_blocking=False)
                 dst_r[self.max_gate_bytes : self.max_gate_bytes + ub_r].copy_(rec_r[gp_r : gp_r + ub_r], non_blocking=False)
                 dst_r[g_u_m : g_u_m + db_r].copy_(rec_r[gp_r + up_r : gp_r + up_r + db_r], non_blocking=False)
-                self.ram_lru.seed((l, eid), rslot)
+                self.ram_lru.seed((l, eid), rslot, protected=is_r_prot)
                 warm_bytes += self.vram_slot_bytes
             torch.xpu.synchronize(0)
             warm_dt = time.perf_counter() - t_warm
@@ -632,8 +673,8 @@ class RogShardMoEEngine:
         self.bank_maps[next_bank] = next_map
 
         if io_jobs:
-            n_c = len(self.fds)
-            for idx, fd in enumerate(self.fds):
+            n_c = len(self.decode_fds)
+            for idx, fd in enumerate(self.decode_fds):
                 sub = io_jobs[idx::n_c]
                 if sub:
                     self.inflight.append(self.executor.submit(self._cursor_worker, fd, sub))
@@ -717,6 +758,273 @@ class RogShardMoEEngine:
         )
         return fast_weighted_expert_sum(down, self.w_dev[:slots, 0], torch.bfloat16)
 
+    def _pread_jobs_direct(self, fd: int, jobs: list[tuple[int, int, int]]) -> None:
+        mv_all = memoryview(self.dma_np)
+        for dslot, off, rs in jobs:
+            base = dslot * self.dma_stride
+            self._pread_aligned(fd, mv_all[base : base + rs], off, rs)
+
+    def _execute_wave_prefill(
+        self,
+        layer: int,
+        per_tok_eids: list[list[int]],
+        per_tok_weights: list[list[float]],
+        m_rows: int,
+    ) -> torch.Tensor:
+        """Non-evicting double-buffered 16-expert BM=32 wave prefill on ROG B60."""
+        gu_rows, d_rows, g_qt, d_qt = self._fast_lay[layer]
+        lay = self.layer_layouts[layer]
+        gb, ub, db = lay["gate"]["bytes"], lay["up"]["bytes"], lay["down"]["bytes"]
+        g_r = lay["gate"]["rows"]
+        g_u_m = self.max_gate_bytes + self.max_up_bytes
+        rs_rec = int(lay["record_stride"])
+        lru = self.vram_lrus[d_qt]
+        gu_slab = self.gu_slabs[d_qt]
+        dn_slab = self.dn_slabs[d_qt]
+        scratch_base = self.scratch_base[d_qt]
+        wave_cap = min(16, self.num_scratch_slots)
+
+        xb = m_rows * self._x_bytes
+        self._m_pack_dev[:xb].copy_(self._m_pack_pin[:xb], non_blocking=True)
+        x_m_dev = self._m_pack_dev[:xb].view(torch.bfloat16).view(m_rows, self.hidden_size)
+
+        by_eid: dict[int, list[tuple[int, float]]] = {}
+        for m_i in range(m_rows):
+            for eid, wv in zip(per_tok_eids[m_i], per_tok_weights[m_i]):
+                lst = by_eid.get(eid)
+                if lst is None:
+                    by_eid[eid] = [(m_i, wv)]
+                else:
+                    lst.append((m_i, wv))
+
+        hit_slot_pairs: dict[int, list[tuple[int, float]]] = {}
+        ram_eids: list[tuple[int, int]] = []
+        miss_eids: list[int] = []
+        for eid, pairs in by_eid.items():
+            key = (layer, eid)
+            vslot = lru.get(key)
+            if vslot is not None:
+                hit_slot_pairs[vslot] = pairs
+                self.vram_hits += 1
+            elif self.ram_tensor is not None and key in self.ram_lru:
+                rslot = self.ram_lru.get(key)
+                assert rslot is not None
+                ram_eids.append((eid, rslot))
+                self.ram_hits += 1
+            else:
+                miss_eids.append(eid)
+        miss_eids.sort()
+
+        n_c = len(self.fds)
+
+        def submit_wave(w_eids: list[int], bank_i: int) -> list[Future[None]]:
+            b_slot = bank_i * 16
+            jobs = [(b_slot + j, *self._record_loc(layer, e)) for j, e in enumerate(w_eids)]
+            self.cold_reads += len(w_eids)
+            # Assign contiguous LBA ranges to at most 2 cursors (avoids 3-way head/queue contention on PCIe 3.0 x4)
+            use_c = min(2, n_c, len(jobs))
+            if use_c <= 1:
+                return [self.executor.submit(self._pread_jobs_direct, self.fds[0], jobs)]
+            mid = (len(jobs) + 1) // 2
+            return [
+                self.executor.submit(self._pread_jobs_direct, self.fds[0], jobs[:mid]),
+                self.executor.submit(self._pread_jobs_direct, self.fds[1], jobs[mid:]),
+            ]
+
+        waves = [miss_eids[i : i + wave_cap] for i in range(0, len(miss_eids), wave_cap)]
+        pending_futs = submit_wave(waves[0], 0) if waves else []
+
+        acc_f32 = torch.zeros((m_rows, self.hidden_size), dtype=torch.float32, device=self.device)
+        if hit_slot_pairs:
+            accumulate_moe_wave_pairs(
+                x_m_dev, acc_f32, gu_slab, dn_slab, hit_slot_pairs,
+                g_qt, gu_rows, d_qt, d_rows, self.swiglu_limit, block_m=32,
+            )
+
+        if ram_eids and self.ram_tensor is not None:
+            for r_off in range(0, len(ram_eids), wave_cap):
+                r_wave = ram_eids[r_off : r_off + wave_cap]
+                r_pairs: dict[int, list[tuple[int, float]]] = {}
+                for j, (eid, rslot) in enumerate(r_wave):
+                    rcopy = self.ram_tensor[rslot]
+                    dst_sl = scratch_base + j
+                    gu_slab[dst_sl, :g_r].view(-1).copy_(rcopy[:gb], non_blocking=False)
+                    gu_slab[dst_sl, g_r:].view(-1).copy_(
+                        rcopy[self.max_gate_bytes : self.max_gate_bytes + ub], non_blocking=False
+                    )
+                    dn_slab[dst_sl].view(-1).copy_(rcopy[g_u_m : g_u_m + db], non_blocking=False)
+                    r_pairs[dst_sl] = by_eid[eid]
+                accumulate_moe_wave_pairs(
+                    x_m_dev, acc_f32, gu_slab, dn_slab, r_pairs,
+                    g_qt, gu_rows, d_qt, d_rows, self.swiglu_limit, block_m=32,
+                )
+                torch.xpu.synchronize(0)
+
+        for w_i, wave in enumerate(waves):
+            for fut in pending_futs:
+                fut.result()
+            pending_futs = (
+                submit_wave(waves[w_i + 1], (w_i + 1) % 2)
+                if (w_i + 1 < len(waves))
+                else []
+            )
+            b_slot = (w_i % 2) * 16
+            wave_pairs: dict[int, list[tuple[int, float]]] = {}
+            for j, eid in enumerate(wave):
+                off_b = (b_slot + j) * self.dma_stride
+                rec_t = self.dma_tensor[off_b : off_b + rs_rec]
+                dst_sl = scratch_base + j
+                self._pack_record_into_vram_slot(layer, rec_t, dst_sl)
+                wave_pairs[dst_sl] = by_eid[eid]
+            accumulate_moe_wave_pairs(
+                x_m_dev, acc_f32, gu_slab, dn_slab, wave_pairs,
+                g_qt, gu_rows, d_qt, d_rows, self.swiglu_limit, block_m=32,
+            )
+            if w_i + 1 < len(waves):
+                torch.xpu.synchronize(0)
+
+        return acc_f32.to(torch.bfloat16)
+
+    def execute_multi(
+        self,
+        layer: int,
+        per_tok_eids: list[list[int]],
+        per_tok_weights: list[list[float]],
+        m_rows: int,
+    ) -> torch.Tensor:
+        """Execute M tokens' Shard-2 experts (fast decode for M<=16, non-evicting waves for M>16)."""
+        self._wait_inflight()
+        gu_rows, d_rows, g_qt, d_qt = self._fast_lay[layer]
+        unique_eids = list(dict.fromkeys(e for row in per_tok_eids for e in row))
+        if not unique_eids:
+            return torch.zeros((m_rows, self.hidden_size), dtype=torch.bfloat16, device=self.device)
+        if m_rows > 16:
+            return self._execute_wave_prefill(layer, per_tok_eids, per_tok_weights, m_rows)
+
+        lru = self.vram_lrus[d_qt]
+        gu_slab = self.gu_slabs[d_qt]
+        dn_slab = self.dn_slabs[d_qt]
+
+        # Resolve unique Shard-2 experts into VRAM slots ONCE (even if hit by all M tokens!)
+        slot_by_eid: dict[int, int] = {}
+        misses: list[int] = []
+        ram_hits_list: list[tuple[int, torch.Tensor]] = []
+        for eid in unique_eids:
+            key = (layer, eid)
+            vslot = lru.get(key)
+            if vslot is not None:
+                lru.move_to_end(key)
+                slot_by_eid[eid] = vslot
+                self.vram_hits += 1
+            elif self.ram_tensor is not None and key in self.ram_lru:
+                rslot = self.ram_lru.pop(key)
+                assert rslot is not None
+                rcopy = self.ram_tensor[rslot].clone()
+                self.free_ram_slots.append(rslot)
+                self.ram_hits += 1
+                ram_hits_list.append((eid, rcopy))
+            else:
+                misses.append(eid)
+
+        lay = self.layer_layouts[layer]
+        if ram_hits_list:
+            gb, ub, db = lay["gate"]["bytes"], lay["up"]["bytes"], lay["down"]["bytes"]
+            g_r = lay["gate"]["rows"]
+            g_u_m = self.max_gate_bytes + self.max_up_bytes
+            active_slots = set(slot_by_eid.values())
+            for eid, rcopy in ram_hits_list:
+                pslot, ev_k = lru.insert_or_evict(
+                    (layer, eid), self.free_vram_slots[d_qt], active_slots
+                )
+                if ev_k is not None:
+                    self._demote_vram_to_ram(d_qt, ev_k, pslot)
+                gu_slab[pslot, :g_r].view(-1).copy_(rcopy[:gb], non_blocking=False)
+                gu_slab[pslot, g_r:].view(-1).copy_(rcopy[self.max_gate_bytes : self.max_gate_bytes + ub], non_blocking=False)
+                dn_slab[pslot].view(-1).copy_(rcopy[g_u_m : g_u_m + db], non_blocking=False)
+                self.promotions += 1
+                slot_by_eid[eid] = pslot
+                active_slots.add(pslot)
+
+        if misses:
+            active_slots = set(slot_by_eid.values())
+            self.bank_maps[0].clear()
+            self.bank_maps[1].clear()
+            for w_start in range(0, len(misses), self.total_dma_slots):
+                wave = misses[w_start : w_start + self.total_dma_slots]
+                io_jobs: list[tuple[int, int, int]] = []
+                for d_i, eid in enumerate(wave):
+                    self.dma_events[d_i].clear()
+                    self.dma_errors[d_i] = None
+                    off, rs = self._record_loc(layer, eid)
+                    io_jobs.append((d_i, off, rs))
+                    self.cold_reads += 1
+                n_c = len(self.decode_fds)
+                for idx, fd in enumerate(self.decode_fds):
+                    sub = io_jobs[idx::n_c]
+                    if sub:
+                        self.inflight.append(self.executor.submit(self._cursor_worker, fd, sub))
+                self._wait_inflight()
+                for d_i, eid in enumerate(wave):
+                    err = self.dma_errors[d_i]
+                    if err is not None:
+                        raise err
+                    base = d_i * self.dma_stride
+                    rec_t = self.dma_tensor[base : base + lay["record_stride"]]
+                    if lru.capacity > 0:
+                        key_m = (layer, eid)
+                        pslot = lru.get(key_m)
+                        if pslot is not None:
+                            lru.move_to_end(key_m)
+                        else:
+                            pslot, ev_k = lru.insert_or_evict(
+                                key_m, self.free_vram_slots[d_qt], active_slots
+                            )
+                            if ev_k is not None:
+                                self._demote_vram_to_ram(d_qt, ev_k, pslot)
+                            self._pack_record_into_vram_slot(layer, rec_t, pslot)
+                            self.promotions += 1
+                        slot_by_eid[eid] = pslot
+                        active_slots.add(pslot)
+                    else:
+                        tslot = lru.capacity + (d_i % 6)
+                        self._pack_record_into_vram_slot(layer, rec_t, tslot)
+                        slot_by_eid[eid] = tslot
+                if w_start + self.total_dma_slots < len(misses):
+                    torch.xpu.synchronize(0)
+
+        per_tok_slots = [[slot_by_eid[e] for e in row] for row in per_tok_eids]
+        k_max = max(1, max(len(s) for s in per_tok_slots))
+        nb = pack_multi_tok_moe_tables_cpu(per_tok_slots, k_max, self._m_s_np, self._m_e_np)
+        self._m_p_np[0] = nb * 4
+        w_flat = self._m_w_np[: m_rows * k_max]
+        w_flat.fill(0.0)
+        for m_i, w_m in enumerate(per_tok_weights):
+            base_w = m_i * k_max
+            for k_i, wv in enumerate(w_m):
+                w_flat[base_w + k_i] = wv
+
+        # Copy only active input + metadata slices so M<=16 decode never transfers unused prefill buffer!
+        xb = m_rows * self._x_bytes
+        meta_end = self._m_p_off + 4
+        self._m_pack_dev[:xb].copy_(self._m_pack_pin[:xb], non_blocking=True)
+        self._m_pack_dev[self._m_s_off : meta_end].copy_(
+            self._m_pack_pin[self._m_s_off : meta_end], non_blocking=True
+        )
+        x_m_dev = self._m_pack_dev[:xb].view(torch.bfloat16).view(m_rows, self.hidden_size)
+        s_dev = self._m_pack_dev[self._m_s_off : self._m_s_off + nb * 16].view(torch.int32)
+        e_dev = self._m_pack_dev[self._m_e_off : self._m_e_off + nb * 4].view(torch.int32)
+        w_dev = self._m_pack_dev[self._m_w_off : self._m_w_off + m_rows * k_max * 4].view(torch.float32).view(m_rows, k_max)
+        p_dev = self._m_pack_dev[self._m_p_off : self._m_p_off + 4].view(torch.int32)
+
+        gu_out = fast_ggml_moe_a8_triton(
+            x_m_dev, gu_slab, s_dev, e_dev, p_dev, g_qt, gu_rows, k_max, m_rows
+        )
+        act = fast_clamped_swiglu_split(gu_out, self.swiglu_limit)
+        down = fast_ggml_moe_a8_triton(
+            act, dn_slab, s_dev, e_dev, p_dev, d_qt, d_rows, 1, m_rows * k_max
+        )
+        return fast_weighted_expert_sum_multi(down, w_dev, m_rows, k_max, torch.bfloat16)
+
     def stats(self) -> dict[str, int]:
         return {
             "vram_slots": self.num_vram_slots,
@@ -778,9 +1086,14 @@ def serve_client(conn: socket.socket, engine: RogShardMoEEngine, key: bytes | No
         x_pin = torch.empty((1, engine.hidden_size), dtype=torch.uint16, device="cpu", pin_memory=pin_ok)
         x_mv = memoryview(x_pin.numpy()).cast("B")
         x_dev = torch.empty((1, engine.hidden_size), dtype=torch.bfloat16, device=engine.device)
-    out_pin = torch.empty((1, engine.hidden_size), dtype=torch.uint16, device="cpu", pin_memory=pin_ok)
+    out_pin = torch.empty((8192, engine.hidden_size), dtype=torch.uint16, device="cpu", pin_memory=pin_ok)
     out_mv = memoryview(out_pin.numpy()).cast("B")
-    rx_buf = bytearray(HDR_LEN + 64 + x_bytes)
+    m_in_mv = (
+        memoryview(engine._m_pack_pin[: 8192 * x_bytes].numpy()).cast("B")
+        if hasattr(engine, "_m_pack_pin")
+        else bytearray(8192 * x_bytes)
+    )
+    rx_buf = bytearray(HDR_LEN + 524288 + 8192 * x_bytes)
     rx_mv = memoryview(rx_buf)
     rx_len = 0
 
@@ -830,10 +1143,45 @@ def serve_client(conn: socket.socket, engine: RogShardMoEEngine, key: bytes | No
             )
             if k > 0:
                 out_bf16 = out_gpu if out_gpu.dtype == torch.bfloat16 else out_gpu.to(torch.bfloat16)
-                out_pin.copy_(out_bf16.view(torch.uint16))
-                conn.sendall(out_mv)
+                out_pin[0].copy_(out_bf16.view(torch.uint16).view(-1))
+                conn.sendall(out_mv[:x_bytes])
             else:
                 conn.sendall(b"\x00")
+        elif cmd == CMD_EXEC_MULTI:
+            m_rows = next_layer if next_layer > 0 else k
+            need_cnts = HDR_LEN + m_rows
+            if rx_len < need_cnts:
+                ensure_rx(need_cnts)
+            cnts = list(struct.unpack_from(f"<{m_rows}B", rx_buf, HDR_LEN))
+            tot_k = sum(cnts)
+            var_len = m_rows + tot_k * 6
+            body_len = var_len + m_rows * x_bytes
+            total_need = HDR_LEN + body_len
+            if rx_len < total_need:
+                ensure_rx(total_need)
+            _enable_quickack(conn)
+            xb_m = m_rows * x_bytes
+            m_in_mv[:xb_m] = rx_mv[HDR_LEN + var_len : total_need]
+            e_off = HDR_LEN + m_rows
+            w_off = e_off + tot_k * 2
+            flat_e = struct.unpack_from(f"<{tot_k}H", rx_buf, e_off)
+            flat_w = struct.unpack_from(f"<{tot_k}f", rx_buf, w_off)
+            per_e: list[list[int]] = []
+            per_w: list[list[float]] = []
+            cur = 0
+            for c in cnts:
+                per_e.append(list(flat_e[cur : cur + c]))
+                per_w.append(list(flat_w[cur : cur + c]))
+                cur += c
+            if rx_len > total_need:
+                rem = rx_len - total_need
+                rx_mv[:rem] = rx_mv[total_need:rx_len]
+                rx_len = rem
+            else:
+                rx_len = 0
+            out_m = engine.execute_multi(layer, per_e, per_w, m_rows)
+            out_pin[:m_rows].copy_(out_m.view(torch.uint16))
+            conn.sendall(out_mv[:xb_m])
         elif cmd == CMD_PING:
             rx_mv[: rx_len - HDR_LEN] = rx_mv[HDR_LEN:rx_len]
             rx_len -= HDR_LEN

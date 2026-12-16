@@ -57,11 +57,31 @@ All milestones produced bit-identical greedy output token IDs (`[19923, 3, 1730,
 
 ---
 
-## 4. Next Frontier (`Staying On It`: Pushing Past `11–25+ tok/s`)
+## 4. `256K` (`262,144`-Token) Long-Context Serving & Live Hermes Integration (`:8041`)
+
+1. **`RingWindowCache` + 4-Layer Compressed MLA (`1.41 GiB` KV Cache for `262,144` Tokens):**
+   - Replaced per-token physical block allocation on all 40 `128`-token sliding-window layers with `RingWindowCache` (`256`-slot ring buffer = `10 MiB` total, `O(1)` in sequence length) while keeping vLLM's paged allocator exclusively on the 4 compressed MLA source layers (`[2, 8, 14, 20]`), yielding **`294,912` physical KV tokens (`262,144` `max_model_len`) in `1.41 GiB` VRAM**.
+2. **Non-Evicting 3-Card `BM=32` Wave Prefill (`M <= 8,192`) + Dual I/O Handles:**
+   - Prefill chunks (`M <= 8,192`) stream missed experts in sorted `16`-expert double-buffered waves simultaneously across `Shard 0` (`C:` + `B65`), `Shard 1` (`M:` + `B60`), and `Shard 2` (`ROG` NVMe + `ROG B60`) into `16` dedicated tail scratch slots per `(shard, down_qtype)` (`zero` eviction of hot decode VRAM experts).
+   - Dual file handles keep wave prefill on `FILE_FLAG_NO_BUFFERING` / `O_DIRECT` (`avoiding OS Standby/page-cache thrash`) while `M=1` `TG` decode reads through OS-buffered handles (`caching cold expert reads in 38+ GiB free DDR5 + 17 GiB Linux RAM`) with `--speculative none` (`pure M=1 + L+1 lookahead`).
+   - Numerically exact float32 `softplus` (`u * (1 - 0.5 * u)` for `lg < -10.0`) in all Triton router kernels prevents catastrophic `1.0f + exp(lg) == 1.0f` underflow (`NaN` weights / out-of-range expert IDs) on long multi-tool prompts.
+3. **Measured Whole-Model `PP` & `TG` Across Prompt Lengths (`serve_deepseek_v41.py` on `:8041`, 3 GPUs):**
+
+| Workload (End-to-End `/v1/chat/completions` on `:8041`) | Uncached Prompt Tokens | Output Tokens | Whole-Model `PP` (`tok/s`) | TTFT | Whole-Model `TG` (`tok/s`) | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| Short Chat / OpenAI `read_file` Tool Call | `5–64` | `12–48` | — | `0.63–2.4 s` | **`3.5 – 4.9`** (`up to 10.1 warm Hi`) | Hot experts stay in 3-card VRAM/RAM |
+| Medium Cold Document | `1,827` | `48` | **`30.89`** | `59.14 s` | **`1.2+`** | 1 partial `8K` wave sweep |
+| Half-Chunk Cold Document | `3,741` | `48` | **`56.79`** | `65.88 s` | **`1.2+`** | 1 half-full `8K` wave sweep |
+| Full-Wave Cold Coding Prompt (`parse_latency`) | `7,474` | `48` | **`75.44`** (`72.08–75.44`) | `99.07 s` | **`1.16` -> `1.34`** (Turn 2) | `38.6 GiB` physical DDR5 free; Turn-2 KV-cached prefix skips in `6.96 s` |
+| **Live Hermes Singleton Turn 1 (`16` tools + `44` skills)** | **`15,015`** | **`195`** | **`66.68`** | `225.19 s` | **`1.23` avg** (`1.59` tail) | Includes one-time boot `xgrammar` FSM compile; `383.70 s` total e2e |
+
+---
+
+## 5. Next Frontier
 
 1. **Local `TP=2` Attention (`ProArt B65 + ProArt B60`) + 3-Card `ROG` MoE:**
-   - `ProArt B60` (`830.7 GB/s` GDDR6) currently sits idle during the `~42 ms/tok` dense attention phase while `B65` runs all 8 groups of `attn_output_a/b` and all 64 heads of `attn_q_b`. Splitting `attn_output_a` (`4 + 4` groups) and `attn_output_b` (`exact Q4_K super-block boundary at byte 2304`) across `B65 + B60` targets another **`~5–7 ms/tok`** reduction (`11+ tok/s` single-token `M=1`).
-2. **Multi-Token `M=4` Speculative Verification (N-Gram Prompt Lookup / `DSpark` `blk.40..42`):**
-   - Because Xe2 DPAS hardware tiles have minimum height `BLOCK_M = 4`, verifying `M = 4` draft tokens reads the exact same expert/dense weights in virtually the same wall time as `M = 1`, multiplying `10+ tok/s` single-step speed into **`20–25+ tok/s`** effective decode on code & Hermes agent turns.
+   - Splitting `attn_output_a` and `attn_output_b` across `B65 + B60` while `B60` is otherwise idle during dense attention.
+2. **Gen4 M.2 Slot Relocation on `ROG` (`PCIe 3.0 x4 -> PCIe 4.0 x4`):**
+   - `ROG`'s Samsung 990 SSD currently sits in a `PCIe 3.0 x4` M.2 slot (`3.0 GB/s` sequential ceiling vs `5.6–6.1 GB/s` per Gen4 NVMe on `ProArt`), setting the single-sweep `8K` cold `PP` ceiling around `72–85 tok/s`.
 3. **`Q12H` Lossless `Q6_K` / Router Gate Compression:**
-   - Shrinking `ffn_down_exps` (`7.031 bits/byte`) and `F32` router gates (`99.987%` 4-bit exponent LUT) to pack `+15%` more experts into VRAM and accelerate cold NVMe streaming.
+   - Shrinking `ffn_down_exps` (`7.031 bits/byte`) and `F32` router gates to pack `+15%` more experts into the `80 GB` total GDDR6 pool and reduce cold `TG` misses.
