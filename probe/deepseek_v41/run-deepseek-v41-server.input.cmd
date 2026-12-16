@@ -3,7 +3,7 @@ call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliar
 if errorlevel 1 exit /b %errorlevel%
 set CC=cl
 set "PATH=C:\Program Files (x86)\Intel\oneAPI\ocloc\latest\bin;%PATH%"
-if not defined VLLM_GGUF_PLUGIN_PATH set "VLLM_GGUF_PLUGIN_PATH=C:\Users\claude\scripts\vllm-xpu-windows\plugins\vllm-gguf-plugin"
+if not defined VLLM_GGUF_PLUGIN_PATH set "VLLM_GGUF_PLUGIN_PATH=C:\Users\claude\scripts\vllm-xpu-windows\.deps\vllm-gguf-plugin"
 set "PYTHONPATH=C:\Users\claude\scripts\vllm-xpu-windows\probe\deepseek_v41;%VLLM_GGUF_PLUGIN_PATH%;D:\agent-wt\q12h-moe\gguf-py;C:\Users\claude\scripts\vllm-xpu-windows;C:\Users\claude\scripts\vllm-xpu-windows\src\vllm-035;C:\Users\claude\scripts\vllm-xpu-windows\.venv312-035\Lib\site-packages"
 set "TRITON_INTEL_DEVICE_EXTENSIONS=cl_intel_subgroup_matrix_multiply_accumulate cl_intel_subgroup_2d_block_io cl_intel_bfloat16_conversions"
 if not defined DEEPSEEK_PAGED_GGUF set "DEEPSEEK_PAGED_GGUF=M:\models-b60\DeepSeek-V4.1-Flash-1214-Q4_K_M\DeepSeek-V4.1-Flash-1214-Q4_K_M.gguf"
