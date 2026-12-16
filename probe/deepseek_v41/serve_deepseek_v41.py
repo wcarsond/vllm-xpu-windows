@@ -21,7 +21,7 @@ def main() -> None:
     ap.add_argument("--max-model-len", type=int, default=262144)
     ap.add_argument("--kv-bytes", type=int, default=1509949440)
     ap.add_argument("--max-batched-tokens", type=int, default=8192)
-    ap.add_argument("--speculative", default="dspark", choices=["none", "dspark", "suffix", "ngram"])
+    ap.add_argument("--speculative", default="none", choices=["none", "dspark", "suffix", "ngram"])
     ap.add_argument("--spec-tokens", type=int, default=4)
     ap.add_argument("--enable-thinking", action="store_true")
     args = ap.parse_args()

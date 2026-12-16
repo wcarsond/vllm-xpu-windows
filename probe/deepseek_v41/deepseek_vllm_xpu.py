@@ -357,7 +357,7 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             self.pager, max_positions=self.max_positions, max_requests=self.max_requests,
             device=self.device, dtype=self.dtype, block_pool=pool,
             allow_rewind=self.allow_rewind,
-            allow_prefix_reuse=(self.max_requests == 1),
+            allow_prefix_reuse=(self.max_requests == 1 and not self.allow_rewind),
         )
         global LAST_LOADED_MODEL
         LAST_LOADED_MODEL = self
