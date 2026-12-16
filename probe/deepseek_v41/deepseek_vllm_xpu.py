@@ -433,11 +433,14 @@ class PagedGGUFLoader(BaseModelLoader):
 
 def register():
     from vllm import ModelRegistry
+    from vllm.tokenizers.deepseek_v41_encoding import REASONING_EFFORT_MAPPINGS
     from vllm.v1.worker.gpu.spec_decode.speculator_config import (
         register_speculative_method,
         registered_speculative_methods,
     )
 
+    REASONING_EFFORT_MAPPINGS.setdefault("minimal", 50)
+    REASONING_EFFORT_MAPPINGS.setdefault("medium", 75)
     ModelRegistry.register_model(
         "DeepseekV41ForCausalLM", "deepseek_vllm_xpu:PagedDeepseekV41ForCausalLM"
     )
