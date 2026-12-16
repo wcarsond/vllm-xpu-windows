@@ -21,8 +21,8 @@ def main() -> None:
     ap.add_argument("--max-model-len", type=int, default=262144)
     ap.add_argument("--kv-bytes", type=int, default=1509949440)
     ap.add_argument("--max-batched-tokens", type=int, default=8192)
-    ap.add_argument("--speculative", default="none", choices=["none", "suffix", "ngram"])
-    ap.add_argument("--spec-tokens", type=int, default=3)
+    ap.add_argument("--speculative", default="dspark", choices=["none", "dspark", "suffix", "ngram"])
+    ap.add_argument("--spec-tokens", type=int, default=4)
     ap.add_argument("--enable-thinking", action="store_true")
     args = ap.parse_args()
 
@@ -67,7 +67,15 @@ def main() -> None:
         json.dumps({"image": 0, "video": 0}),
     ]
 
-    if args.speculative == "suffix":
+    if args.speculative == "dspark":
+        cli_args += [
+            "--speculative-config",
+            json.dumps({
+                "method": "deepseek_v41_dspark",
+                "num_speculative_tokens": args.spec_tokens,
+            }),
+        ]
+    elif args.speculative == "suffix":
         cli_args += [
             "--speculative-config",
             json.dumps({

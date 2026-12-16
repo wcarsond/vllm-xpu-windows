@@ -64,6 +64,7 @@ class PagedModel:
         ]
         self.history: list[int] = []
         self.all_tokens: list[int] = []
+        self.last_aux_hidden: tuple[int, torch.Tensor] | None = None
         self.position = 0
         self.valid = True
 
@@ -104,10 +105,14 @@ class PagedModel:
             if prefetch_engram is not None and engram_by_layer:
                 prefetch_engram([r for rows in engram_by_layer.values() for r in rows])
             with torch.xpu.device(self.device.index):
+                want_aux = bool(getattr(self.pager, "capture_dspark_aux", False))
+                aux_parts: list[torch.Tensor] = []
                 residual = embed_token(self.pager, token, self.device, dtype=self.dtype)
                 previous = None
                 self.sources.begin(self.position)
                 for layer, attention in enumerate(self.attention):
+                    if want_aux and layer in (37, 38, 39):
+                        aux_parts.append(residual.float().mean(dim=1).to(torch.bfloat16))
                     engram_rows = engram_by_layer.get(layer)
                     resolve = (
                         partial(self.sources.resolve, layer)
@@ -118,6 +123,8 @@ class PagedModel:
                         engram_rows=engram_rows, resolve_compressed=resolve,
                     )
                 self.sources.finish()
+                if want_aux and len(aux_parts) == 3:
+                    self.last_aux_hidden = (self.position, torch.cat(aux_parts, dim=-1))
                 if previous is None:
                     raise RuntimeError("No decoder layers produced a final mix")
                 if project_logits:
@@ -176,6 +183,9 @@ class PagedModel:
                 prefetch_engram(all_engram_rows)
 
             start_pos = self.position
+            want_aux = bool(getattr(self.pager, "capture_dspark_aux", False))
+            aux_parts_m: list[torch.Tensor] = []
+            aux_tail = min(m_rows, 128)
             with torch.xpu.device(self.device.index):
                 if m_rows > 8:
                     from deepseek_xpu_decoder import decoder_layer_multi_batched
@@ -187,6 +197,10 @@ class PagedModel:
                     prev_mix_m: torch.Tensor | None = None
                     self.sources.begin_multi(start_pos, m_rows)
                     for layer, attention in enumerate(self.attention):
+                        if want_aux and layer in (37, 38, 39):
+                            aux_parts_m.append(
+                                residuals_m[m_rows - aux_tail :].float().mean(dim=1).to(torch.bfloat16)
+                            )
                         eng_m = engram_by_layer_m.get(layer)
                         resolve_m = (
                             partial(self.sources.resolve_multi, layer)
@@ -199,6 +213,11 @@ class PagedModel:
                         if m_rows >= 512 and (layer == 0 or layer == 39):
                             torch.xpu.empty_cache()
                     self.sources.finish_multi(m_rows)
+                    if want_aux and len(aux_parts_m) == 3:
+                        self.last_aux_hidden = (
+                            start_pos + m_rows - aux_tail,
+                            torch.cat(aux_parts_m, dim=-1),
+                        )
                     assert prev_mix_m is not None
                     hidden_m = output_hidden_multi(self.pager, residuals_m, prev_mix_m)
                     del residuals_m
@@ -217,6 +236,10 @@ class PagedModel:
                     prev_mixes: list[torch.Tensor | None] = [None] * m_rows
                     self.sources.begin_multi(start_pos, m_rows)
                     for layer, attention in enumerate(self.attention):
+                        if want_aux and layer in (37, 38, 39):
+                            aux_parts_m.append(
+                                torch.cat([r.float().mean(dim=1).to(torch.bfloat16) for r in residuals], dim=0)
+                            )
                         eng_m = engram_by_layer_m.get(layer)
                         resolve_m = (
                             partial(self.sources.resolve_multi, layer)
@@ -227,6 +250,8 @@ class PagedModel:
                             engram_rows_per_tok=eng_m, resolve_compressed_multi=resolve_m,
                         )
                     self.sources.finish_multi(m_rows)
+                    if want_aux and len(aux_parts_m) == 3:
+                        self.last_aux_hidden = (start_pos, torch.cat(aux_parts_m, dim=-1))
                     outs = []
                     for i in range(m_rows):
                         pm = prev_mixes[i]

@@ -206,10 +206,11 @@ def _get_rotary_table_or_vec(
                 low, high, rotary_dim // 2, dtype=torch.float32
             )
             inv_freq = inv_freq / factor * (1 - mask) + inv_freq * mask
-        cache[freq_key] = inv_freq
+        cache[freq_key] = inv_freq.cpu()
+        inv_freq = cache[freq_key]
 
     if device.type == "cpu":
-        angle = inv_freq * position
+        angle = inv_freq.cpu() * position
         return angle.cos(), angle.sin(), 0
 
     context_length = int(metadata("context_length"))
@@ -218,8 +219,8 @@ def _get_rotary_table_or_vec(
         tbl_key = ("table", compressed, rotary_dim, device.type, device.index, table_len)
         tbl = cache.get(tbl_key)
         if tbl is None:
-            positions = torch.arange(table_len, dtype=torch.float32).unsqueeze(1)
-            angles = positions * inv_freq.unsqueeze(0)
+            positions = torch.arange(table_len, dtype=torch.float32, device="cpu").unsqueeze(1)
+            angles = positions * inv_freq.cpu().unsqueeze(0)
             tbl = (angles.cos().contiguous().to(device), angles.sin().contiguous().to(device))
             cache[tbl_key] = tbl
         return tbl[0], tbl[1], position * (rotary_dim // 2)

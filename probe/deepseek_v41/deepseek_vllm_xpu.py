@@ -173,6 +173,9 @@ class PagedModelState(ModelState):
         return {"request_ids": ids, "token_counts": counts, "profile_dummy": True}
 
 
+LAST_LOADED_MODEL: Any = None
+
+
 class PagedDeepseekV41ForCausalLM(nn.Module):
     def __init__(self, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__()
@@ -180,7 +183,7 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
         parallel = vllm_config.parallel_config
         spec = vllm_config.speculative_config
         bad_spec = spec is not None and getattr(spec, "method", None) not in (
-            "suffix", "ngram", "ngram_gpu"
+            "suffix", "ngram", "ngram_gpu", "deepseek_v41_dspark"
         )
         if (
             not model_config.enforce_eager
@@ -259,6 +262,20 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
                 skip_tier1=(three_way_manifest is not None),
             )
 
+        self.dspark_engine: Any = None
+        dspark_used_bytes = 0
+        if spec is not None and getattr(spec, "method", None) == "deepseek_v41_dspark":
+            from deepseek_xpu_dspark import DSparkDraftEngine
+
+            self.pager.capture_dspark_aux = True
+            dspark_dir = os.environ.get("DEEPSEEK_DSPARK_DIR", r"D:\models\DeepSeek-V4.1-Flash-1214-MTP")
+            free_before = sum(torch.xpu.mem_get_info(i)[0] for i in range(min(2, torch.xpu.device_count())))
+            self.dspark_engine = DSparkDraftEngine(
+                self.pager, dspark_dir, primary_device=torch.xpu.current_device()
+            )
+            free_after = sum(torch.xpu.mem_get_info(i)[0] for i in range(min(2, torch.xpu.device_count())))
+            dspark_used_bytes = max(0, free_before - free_after)
+
         expert_cursors = int(os.environ.get("DEEPSEEK_EXPERT_CURSORS", "0"))
         if expert_cursors < 0:
             raise ValueError("DEEPSEEK_EXPERT_CURSORS cannot be negative")
@@ -269,7 +286,7 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             from deepseek_shard_lru import ShardExpertTier
 
             dense_used = 0 if self.pager.vram_cache is None else self.pager.vram_cache.used_bytes
-            rem_vram = max(0, vram_bytes - dense_used)
+            rem_vram = max(0, vram_bytes - dense_used - dspark_used_bytes)
             ram_lru_bytes = int(os.environ.get("DEEPSEEK_RAM_LRU_BYTES", "0"))
             cursors_per_shard = max(1, expert_cursors or 2)
             self.pager.shard_tier = ShardExpertTier(
@@ -342,6 +359,8 @@ class PagedDeepseekV41ForCausalLM(nn.Module):
             allow_rewind=self.allow_rewind,
             allow_prefix_reuse=(self.max_requests == 1),
         )
+        global LAST_LOADED_MODEL
+        LAST_LOADED_MODEL = self
 
     def embed_input_ids(self, input_ids):
         raise RuntimeError("Paged DeepSeek expects token IDs, not prompt embeddings")
@@ -414,7 +433,15 @@ class PagedGGUFLoader(BaseModelLoader):
 
 def register():
     from vllm import ModelRegistry
+    from vllm.v1.worker.gpu.spec_decode.speculator_config import (
+        register_speculative_method,
+        registered_speculative_methods,
+    )
 
     ModelRegistry.register_model(
         "DeepseekV41ForCausalLM", "deepseek_vllm_xpu:PagedDeepseekV41ForCausalLM"
     )
+    if "deepseek_v41_dspark" not in registered_speculative_methods():
+        register_speculative_method(
+            "deepseek_v41_dspark", "deepseek_xpu_dspark.PagedDSparkSpeculatorConfig"
+        )
