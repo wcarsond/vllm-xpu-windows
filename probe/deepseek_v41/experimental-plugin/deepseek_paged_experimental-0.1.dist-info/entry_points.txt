@@ -1,0 +1,2 @@
+[vllm.general_plugins]
+deepseek_paged_experimental = deepseek_vllm_xpu:register

@@ -1,0 +1,62 @@
+--- a/vllm_gguf_plugin/triton/fused_moe/utils.py
++++ b/vllm_gguf_plugin/triton/fused_moe/utils.py
+@@ -261,6 +261,19 @@ def run_triton_fused_moe_kernel(
+ 
+     out = torch.zeros((num_valid_tokens, row), device=X.device, dtype=X.dtype)
+ 
++    if (
++        X.device.type == "xpu"
++        and tokens <= 8
++        and block_n == TRITON_FUSED_MOE_BLOCK_N
++        and num_warps == TRITON_NUM_WARPS
++    ):
++        if int(quant_type) == GGML_TYPE_Q6_K:
++            block_n = 16
++            num_warps = 1
++        else:
++            block_n = 32
++            num_warps = 2
++
+     # Use expert_ids.shape[0] (CPU-known) for grid sizing instead of
+     # num_tokens_post_padded.item() to avoid GPU->CPU sync during CUDA graph
+     # capture. The kernel safely handles extra blocks via expert < 0 checks
+--- a/vllm_gguf_plugin/triton/gemm/utils.py
++++ b/vllm_gguf_plugin/triton/gemm/utils.py
+@@ -286,9 +286,21 @@ def run_triton_kernel(
+     W, X_2d, X_shape, num_k_blocks = _validate_args(W, X, row, quant_type)
+     Y_2d = torch.empty((X_2d.shape[0], row), device=X.device, dtype=X.dtype)
+ 
++    block_m = TRITON_BLOCK_M
++    block_n = TRITON_BLOCK_N
++    num_warps = TRITON_NUM_WARPS
++    if X_2d.device.type == "xpu" and X_2d.shape[0] <= 4:
++        block_m = 4
++        if int(quant_type) == GGML_TYPE_Q6_K:
++            block_n = 16
++            num_warps = 1
++        else:
++            block_n = 32
++            num_warps = 2
++
+     grid = (
+-        triton.cdiv(X_2d.shape[0], TRITON_BLOCK_M),
+-        triton.cdiv(row, TRITON_BLOCK_N),
++        triton.cdiv(X_2d.shape[0], block_m),
++        triton.cdiv(row, block_n),
+     )
+ 
+     kernel[grid](
+@@ -304,10 +316,10 @@ def run_triton_kernel(
+         Y_2d.stride(0),
+         Y_2d.stride(1),
+         *extra_args,
+-        BLOCK_M=TRITON_BLOCK_M,
+-        BLOCK_N=TRITON_BLOCK_N,
++        BLOCK_M=block_m,
++        BLOCK_N=block_n,
+         BLOCK_K_BLOCKS=TRITON_BLOCK_K_BLOCKS,
+-        num_warps=TRITON_NUM_WARPS,
++        num_warps=num_warps,
+         num_stages=TRITON_NUM_STAGES,
+     )
+ 
