@@ -84,6 +84,30 @@ class PagedModel:
         self.history = all_toks[-n_hist:] if n_hist > 0 else []
         self.position = new_position
 
+    def restore_position(self, new_position: int, tokens_prefix: list[int] | tuple[int, ...]) -> None:
+        if not self.valid:
+            raise RuntimeError("The sequence failed and must be discarded")
+        if (
+            new_position < 0
+            or new_position > self.max_positions
+            or new_position % 2 != 0
+            or len(tokens_prefix) != new_position
+        ):
+            raise ValueError("Invalid restored even prefix position")
+        tok_list = [index(t) for t in tokens_prefix]
+        for attn in self.attention:
+            attn.next_position = new_position
+        self.sources.next_position = new_position
+        for src in self.sources.sources.values():
+            src._even_pending.clear()
+            src.pending = None
+            src.pending_dtype = None
+            src.next_position = new_position
+        self.all_tokens = tok_list
+        n_hist = self.hash.ngram_size - 1
+        self.history = tok_list[-n_hist:] if n_hist > 0 else []
+        self.position = new_position
+
     @torch.inference_mode()
     def forward(self, token: int, *, project_logits: bool = True) -> torch.Tensor:
         if isinstance(token, bool):

@@ -15,7 +15,7 @@ def main() -> None:
     deepseek_vllm_xpu.register()
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8041)
     ap.add_argument("--served-model-name", default="deepseek-v41-3card")
     ap.add_argument("--max-model-len", type=int, default=262144)

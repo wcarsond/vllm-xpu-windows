@@ -8,6 +8,7 @@ set "PYTHONPATH=C:\Users\claude\scripts\vllm-xpu-windows\probe\deepseek_v41;%VLL
 set "TRITON_INTEL_DEVICE_EXTENSIONS=cl_intel_subgroup_matrix_multiply_accumulate cl_intel_subgroup_2d_block_io cl_intel_bfloat16_conversions"
 if not defined DEEPSEEK_PAGED_GGUF set "DEEPSEEK_PAGED_GGUF=M:\models-b60\DeepSeek-V4.1-Flash-1214-Q4_K_M\DeepSeek-V4.1-Flash-1214-Q4_K_M.gguf"
 if not defined DEEPSEEK_PAGED_CONFIG set "DEEPSEEK_PAGED_CONFIG=M:\models-b60\DeepSeek-V4.1-Flash-1214-Q4_K_M\hf-config"
+if not defined DEEPSEEK_KV_SNAPSHOT set "DEEPSEEK_KV_SNAPSHOT=M:\models-b60\DeepSeek-V4.1-Flash-1214-Q4_K_M\kv-prefix-cache.pt"
 set "DEEPSEEK_EXPERT_BACKEND=triton"
 if not defined DEEPSEEK_3WAY_MANIFEST set "DEEPSEEK_3WAY_MANIFEST=C:\models-stripe\deepseek-v41\manifest_3way.json"
 if not defined DEEPSEEK_ROG_ENDPOINT set "DEEPSEEK_ROG_ENDPOINT=10.10.10.2:50055"
